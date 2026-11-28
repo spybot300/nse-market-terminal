@@ -67,6 +67,36 @@ st.markdown(
         font-weight: 600;
         color: #FFFFFF;
     }
+    .ce-total-box {
+        background: linear-gradient(90deg, #065F46 0%, #10B981 100%);
+        border: 2px solid #3B82F6;
+        border-radius: 8px;
+        padding: 12px 16px;
+        color: #FFFFFF;
+        font-weight: 700;
+        font-size: 1.15rem;
+        text-align: right;
+    }
+    .pe-total-box {
+        background: linear-gradient(90deg, #991B1B 0%, #EF4444 100%);
+        border: 2px solid #EF4444;
+        border-radius: 8px;
+        padding: 12px 16px;
+        color: #FFFFFF;
+        font-weight: 700;
+        font-size: 1.15rem;
+        text-align: right;
+    }
+    .delta-pct-box {
+        background-color: #000000;
+        border: 2px solid #F59E0B;
+        border-radius: 8px;
+        padding: 12px 16px;
+        color: #F8FAFC;
+        font-weight: 800;
+        font-size: 1.25rem;
+        text-align: right;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -76,18 +106,31 @@ DATA_DIR = Path("/tmp/nse_cache")
 DATA_DIR.mkdir(exist_ok=True)
 
 NSE_INDICES = {
-    "NIFTY": {"step": 50, "tv_spot": "NSE:NIFTY", "tv_fut": "NSE:NIFTY1!", "tv_opt": "NSE:NIFTY", "tv_exp": "261201"},
-    "BANKNIFTY": {"step": 100, "tv_spot": "NSE:BANKNIFTY", "tv_fut": "NSE:BANKNIFTY1!", "tv_opt": "NSE:BANKNIFTY", "tv_exp": "261230"},
-    "FINNIFTY": {"step": 50, "tv_spot": "NSE:FINNIFTY", "tv_fut": "NSE:FINNIFTY1!", "tv_opt": "NSE:FINNIFTY", "tv_exp": "261229"},
+    "NIFTY": {"step": 50, "lot": 65, "tv_spot": "NSE:NIFTY", "tv_fut": "NSE:NIFTY1!", "tv_opt": "NSE:NIFTY", "tv_exp": "261201"},
+    "BANKNIFTY": {"step": 100, "lot": 30, "tv_spot": "NSE:BANKNIFTY", "tv_fut": "NSE:BANKNIFTY1!", "tv_opt": "NSE:BANKNIFTY", "tv_exp": "261230"},
+    "FINNIFTY": {"step": 50, "lot": 65, "tv_spot": "NSE:FINNIFTY", "tv_fut": "NSE:FINNIFTY1!", "tv_opt": "NSE:FINNIFTY", "tv_exp": "261229"},
 }
 
 MCX_COMMODITIES = {
-    "GOLD (MCX)": {"fut": "MCX:GOLD1!", "opt_prefix": "MCX:GOLD", "step": 1000, "default_exp": "261224"},
-    "GOLDM (MCX)": {"fut": "MCX:GOLDM1!", "opt_prefix": "MCX:GOLDM", "step": 1000, "default_exp": "261224"},
-    "SILVER (MCX)": {"fut": "MCX:SILVER1!", "opt_prefix": "MCX:SILVER", "step": 1000, "default_exp": "261224"},
-    "SILVERM (MCX)": {"fut": "MCX:SILVERM1!", "opt_prefix": "MCX:SILVERM", "step": 1000, "default_exp": "261224"},
-    "CRUDEOIL (MCX)": {"fut": "MCX:CRUDEOIL1!", "opt_prefix": "MCX:CRUDEOIL", "step": 50, "default_exp": "261216"},
-    "NATURALGAS (MCX)": {"fut": "MCX:NATURALGAS1!", "opt_prefix": "MCX:NATURALGAS", "step": 5, "default_exp": "261223"},
+    "GOLD (MCX)": {"fut": "MCX:GOLD1!", "opt_prefix": "MCX:GOLD", "step": 500, "lot": 100, "default_exp": "261224"},
+    "GOLDM (MCX)": {"fut": "MCX:GOLDM1!", "opt_prefix": "MCX:GOLDM", "step": 500, "lot": 10, "default_exp": "261224"},
+    "SILVER (MCX)": {"fut": "MCX:SILVER1!", "opt_prefix": "MCX:SILVER", "step": 1000, "lot": 30, "default_exp": "261224"},
+    "SILVERM (MCX)": {"fut": "MCX:SILVERM1!", "opt_prefix": "MCX:SILVERM", "step": 1000, "lot": 5, "default_exp": "261224"},
+    "CRUDEOIL (MCX)": {"fut": "MCX:CRUDEOIL1!", "opt_prefix": "MCX:CRUDEOIL", "step": 50, "lot": 100, "default_exp": "261216"},
+    "NATURALGAS (MCX)": {"fut": "MCX:NATURALGAS1!", "opt_prefix": "MCX:NATURALGAS", "step": 5, "lot": 1250, "default_exp": "261223"},
+}
+
+# Unified instrument config for Delta Calculation Tab (fetches live prices from NSE API or TV Store)
+DELTA_INSTRUMENTS = {
+    "NIFTY (NSE)": {"source": "NSE", "sym": "NIFTY", "step": 50, "lot": 65, "tv_ref": "NSE:NIFTY1!", "tv_opt": "NSE:NIFTY", "tv_exp": "261201"},
+    "BANKNIFTY (NSE)": {"source": "NSE", "sym": "BANKNIFTY", "step": 100, "lot": 30, "tv_ref": "NSE:BANKNIFTY1!", "tv_opt": "NSE:BANKNIFTY", "tv_exp": "261230"},
+    "FINNIFTY (NSE)": {"source": "NSE", "sym": "FINNIFTY", "step": 50, "lot": 65, "tv_ref": "NSE:FINNIFTY1!", "tv_opt": "NSE:FINNIFTY", "tv_exp": "261229"},
+    "GOLD (MCX)": {"source": "MCX", "sym": "GOLD", "step": 500, "lot": 100, "tv_ref": "MCX:GOLD1!", "tv_opt": "MCX:GOLD", "tv_exp": "261224"},
+    "GOLDM (MCX)": {"source": "MCX", "sym": "GOLDM", "step": 500, "lot": 10, "tv_ref": "MCX:GOLDM1!", "tv_opt": "MCX:GOLDM", "tv_exp": "261224"},
+    "SILVER (MCX)": {"source": "MCX", "sym": "SILVER", "step": 1000, "lot": 30, "tv_ref": "MCX:SILVER1!", "tv_opt": "MCX:SILVER", "tv_exp": "261224"},
+    "SILVERM (MCX)": {"source": "MCX", "sym": "SILVERM", "step": 1000, "lot": 5, "tv_ref": "MCX:SILVERM1!", "tv_opt": "MCX:SILVERM", "tv_exp": "261224"},
+    "CRUDEOIL (MCX)": {"source": "MCX", "sym": "CRUDEOIL", "step": 50, "lot": 100, "tv_ref": "MCX:CRUDEOIL1!", "tv_opt": "MCX:CRUDEOIL", "tv_exp": "261216"},
+    "NATURALGAS (MCX)": {"source": "MCX", "sym": "NATURALGAS", "step": 5, "lot": 1250, "tv_ref": "MCX:NATURALGAS1!", "tv_opt": "MCX:NATURALGAS", "tv_exp": "261223"},
 }
 
 def resolve_tv_auth_token(session_id: str) -> str:
@@ -114,8 +157,7 @@ def get_nse_client():
 @st.cache_resource
 def get_tv_store(session_id: str = ""):
     auth_token = resolve_tv_auth_token(session_id)
-    # Pre-seed all MCX futures so they subscribe immediately inside on_open()
-    initial_symbols = {cfg["fut"] for cfg in MCX_COMMODITIES.values()}
+    initial_symbols = {cfg["fut"] for cfg in MCX_COMMODITIES.values()} | {"NSE:NIFTY1!", "NSE:BANKNIFTY1!", "NSE:NIFTY", "NSE:BANKNIFTY"}
     store = {
         "quotes": {},
         "desired": set(initial_symbols),
@@ -153,7 +195,6 @@ def get_tv_store(session_id: str = ""):
                         "quote_set_fields",
                         [sess, "lp", "ch", "chp", "volume", "open_price", "high_price", "low_price", "prev_close_price"],
                     )
-                    # Subscribe to all desired symbols right inside on_open so weekend snapshots aren't missed
                     syms = list(store["desired"])
                     if syms:
                         send_msg(ws, "quote_add_symbols", [sess] + syms)
@@ -298,8 +339,9 @@ with st.sidebar:
             "🇮🇳 NSE Live (NSE API: OI + IV + PCR)",
             "🥇 MCX Live (TV Session ID: 1s Chain)",
             "📊 All MCX Watchlist (1s Overview)",
+            "🧮 Delta Calculation (Editable)",
         ],
-        index=1,
+        index=0,
     )
     strike_cnt = st.select_slider("Strikes Around ATM (±)", options=[3, 5, 7, 10, 12], value=5)
     auto_stream = st.toggle("Live Auto-Refresh", value=True)
@@ -487,12 +529,12 @@ elif "MCX Live" in terminal_view:
                 height=460,
             )
         else:
-            st.info("Waiting for initial MCX Futures price snapshot from TradingView (note: MCX market is closed on weekends, so ticks arrive once on connect or live Mon–Fri 9:00 AM–11:55 PM IST).")
+            st.info("Waiting for initial MCX Futures price snapshot from TradingView.")
 
     render_mcx_chain()
 
 # --- VIEW 3: All 6 MCX Commodities Live Watchlist ---
-else:
+elif "All MCX Watchlist" in terminal_view:
     tv_store = get_tv_store(tv_session_input)
 
     @st.fragment(run_every=refresh_sec if auto_stream else None)
@@ -533,3 +575,192 @@ else:
         )
 
     render_mcx_watchlist()
+
+# --- VIEW 4: Excel-Style Delta Calculation Tab (Fully Editable + Live Price Fetch) ---
+else:
+    tv_store = get_tv_store(tv_session_input)
+    st.markdown(
+        '<div class="terminal-banner">🧮 DELTA CALCULATION SHEET (EDITABLE QTY, STRIKES & LIVE LTP FETCH)</div>',
+        unsafe_allow_html=True,
+    )
+
+    # Top Control Strip (Mirrors INSTRUMENT / EXPIRY / LOT SIZE header)
+    h1, h2, h3, h4 = st.columns([1.2, 1.2, 0.9, 1.3])
+    with h1:
+        delta_inst = st.selectbox("INSTRUMENT", list(DELTA_INSTRUMENTS.keys()), index=0)
+    inst_cfg = DELTA_INSTRUMENTS[delta_inst]
+
+    # Fetch available expiries from NSE if NSE instrument, else YYMMDD input
+    nse_live_data = fetch_nse_api_chain(inst_cfg["sym"], "AUTO") if inst_cfg["source"] == "NSE" else {"ok": False}
+    with h2:
+        if nse_live_data.get("ok") and nse_live_data.get("expiries"):
+            delta_exp = st.selectbox("EXPIRY", nse_live_data["expiries"], index=0)
+        else:
+            delta_exp = st.text_input("EXPIRY (YYMMDD)", value=inst_cfg["tv_exp"], key=f"d_exp_{delta_inst}")
+    with h3:
+        lot_size = st.number_input("LOT SIZE", min_value=1, value=int(inst_cfg["lot"]), step=1)
+    with h4:
+        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        refresh_prices_btn = st.button("⚡ Fetch Live LTP from Main Tab", width="stretch", type="primary")
+
+    # Helper to resolve live LTP & Curr Price (Prev Close) for any strike & CE/PE
+    def lookup_live_option_prices(strikes_list, side_type):
+        prices_out = {}
+        # 1) Try Direct NSE API first if NSE instrument
+        if inst_cfg["source"] == "NSE":
+            chain = fetch_nse_api_chain(inst_cfg["sym"], delta_exp)
+            if chain.get("ok"):
+                smap = chain["strikes_map"]
+                for s in strikes_list:
+                    leg = smap.get(int(round(float(s))), {}).get(side_type, {})
+                    ltp = float(leg.get("lastPrice") or 0.0)
+                    prev = float(leg.get("previousClose") or ltp)
+                    prices_out[s] = (prev, ltp)
+                return prices_out
+
+        # 2) Fallback / MCX: Fetch from TradingView WebSocket store
+        tv_code = delta_exp if (len(str(delta_exp)) == 6 and str(delta_exp).isdigit()) else inst_cfg["tv_exp"]
+        tickers = [f"{inst_cfg['tv_opt']}{tv_code}{side_type[0]}{int(round(float(s)))}" for s in strikes_list]
+        ensure_tv_subscriptions(tv_store, tickers)
+        for s, tkr in zip(strikes_list, tickers):
+            q = tv_store["quotes"].get(tkr, {})
+            ltp = float(q.get("lp") or q.get("prev_close_price") or 0.0)
+            prev = float(q.get("prev_close_price") or ltp)
+            prices_out[s] = (prev, ltp)
+        return prices_out
+
+    # Determine base ATM & initialize default 11 CE rows + 11 PE rows matching your Excel layout
+    state_key = f"delta_sheet_{delta_inst}"
+    if state_key not in st.session_state or st.button("🔄 Rebuild 11-Strike Ladder Around Live ATM"):
+        step = inst_cfg["step"]
+        ref_spot = 0.0
+        if nse_live_data.get("ok") and nse_live_data.get("spot"):
+            ref_spot = float(nse_live_data["spot"])
+        else:
+            ensure_tv_subscriptions(tv_store, [inst_cfg["tv_ref"]])
+            q_ref = tv_store["quotes"].get(inst_cfg["tv_ref"], {})
+            ref_spot = float(q_ref.get("lp") or q_ref.get("prev_close_price") or (25750 if "NIFTY" in delta_inst else 76500))
+
+        atm_base = int(round(ref_spot / step) * step)
+        # 11 ascending strikes for CE (like 25500 -> 26000) and 11 descending strikes for PE (like 26000 -> 25500)
+        ce_strikes = [atm_base + (i * step) for i in range(-5, 6)]
+        pe_strikes = list(reversed(ce_strikes))
+
+        ce_live = lookup_live_option_prices(ce_strikes, "CE")
+        pe_live = lookup_live_option_prices(pe_strikes, "PE")
+
+        st.session_state[state_key] = {
+            "ce": pd.DataFrame([
+                {
+                    "Strike": s,
+                    "Type": "CE",
+                    "Curr Price": ce_live.get(s, (0.0, 0.0))[0],
+                    "LTP": ce_live.get(s, (0.0, 0.0))[1],
+                    "Qty": 0,
+                }
+                for s in ce_strikes
+            ]),
+            "pe": pd.DataFrame([
+                {
+                    "Strike": s,
+                    "Type": "PE",
+                    "Curr Price": pe_live.get(s, (0.0, 0.0))[0],
+                    "LTP": pe_live.get(s, (0.0, 0.0))[1],
+                    "Qty": 0,
+                }
+                for s in pe_strikes
+            ]),
+        }
+
+    # If user clicked "Fetch Live LTP from Main Tab", update Curr Price & LTP while preserving edited Strikes & Qty
+    if refresh_prices_btn:
+        cur_ce = st.session_state[state_key]["ce"].copy()
+        cur_pe = st.session_state[state_key]["pe"].copy()
+        ce_live = lookup_live_option_prices(cur_ce["Strike"].dropna().tolist(), "CE")
+        pe_live = lookup_live_option_prices(cur_pe["Strike"].dropna().tolist(), "PE")
+        for idx, r in cur_ce.iterrows():
+            s = r["Strike"]
+            if s in ce_live and ce_live[s][1] > 0:
+                cur_ce.at[idx, "Curr Price"] = ce_live[s][0]
+                cur_ce.at[idx, "LTP"] = ce_live[s][1]
+        for idx, r in cur_pe.iterrows():
+            s = r["Strike"]
+            if s in pe_live and pe_live[s][1] > 0:
+                cur_pe.at[idx, "Curr Price"] = pe_live[s][0]
+                cur_pe.at[idx, "LTP"] = pe_live[s][1]
+        st.session_state[state_key]["ce"] = cur_ce
+        st.session_state[state_key]["pe"] = cur_pe
+        st.rerun()
+
+    col_ce, col_pe = st.columns([1, 1])
+
+    with col_ce:
+        st.markdown("#### 🟩 CALLS (CE) — Edit Strike, LTP, or Qty")
+        edited_ce = st.data_editor(
+            st.session_state[state_key]["ce"],
+            num_rows="dynamic",
+            width="stretch",
+            key=f"ed_ce_{delta_inst}",
+            column_config={
+                "Strike": st.column_config.NumberColumn("Strike", step=int(inst_cfg["step"]), format="%d", required=True),
+                "Type": st.column_config.TextColumn("Type", disabled=True, default="CE"),
+                "Curr Price": st.column_config.NumberColumn("Curr Price", step=0.05, format="%.2f"),
+                "LTP": st.column_config.NumberColumn("LTP", step=0.05, format="%.2f"),
+                "Qty": st.column_config.NumberColumn("Qty (Lots)", step=1, format="%d"),
+            },
+        )
+        edited_ce["Formula"] = edited_ce["LTP"].fillna(0.0) * edited_ce["Qty"].fillna(0) * float(lot_size)
+        st.dataframe(
+            edited_ce[["Strike", "Type", "Curr Price", "LTP", "Qty", "Formula"]].style.format({
+                "Strike": "{:,.0f}", "Curr Price": "{:,.2f}", "LTP": "{:,.2f}", "Qty": "{:,d}", "Formula": "{:,.2f}"
+            }),
+            width="stretch",
+            hide_index=True,
+            height=240,
+        )
+
+    with col_pe:
+        st.markdown("#### 🟥 PUTS (PE) — Edit Strike, LTP, or Qty")
+        edited_pe = st.data_editor(
+            st.session_state[state_key]["pe"],
+            num_rows="dynamic",
+            width="stretch",
+            key=f"ed_pe_{delta_inst}",
+            column_config={
+                "Strike": st.column_config.NumberColumn("Strike", step=int(inst_cfg["step"]), format="%d", required=True),
+                "Type": st.column_config.TextColumn("Type", disabled=True, default="PE"),
+                "Curr Price": st.column_config.NumberColumn("Curr Price", step=0.05, format="%.2f"),
+                "LTP": st.column_config.NumberColumn("LTP", step=0.05, format="%.2f"),
+                "Qty": st.column_config.NumberColumn("Qty (Lots)", step=1, format="%d"),
+            },
+        )
+        edited_pe["Formula"] = edited_pe["LTP"].fillna(0.0) * edited_pe["Qty"].fillna(0) * float(lot_size)
+        st.dataframe(
+            edited_pe[["Strike", "Type", "Curr Price", "LTP", "Qty", "Formula"]].style.format({
+                "Strike": "{:,.0f}", "Curr Price": "{:,.2f}", "LTP": "{:,.2f}", "Qty": "{:,d}", "Formula": "{:,.2f}"
+            }),
+            width="stretch",
+            hide_index=True,
+            height=240,
+        )
+
+    # --- Exact Excel Summary Strip (CE Sum, PE Sum, Net Difference, DELTA %) ---
+    ce_sum = float(edited_ce["Formula"].sum())
+    pe_sum = float(edited_pe["Formula"].sum())
+    net_diff = ce_sum - pe_sum
+    delta_pct = ((ce_sum - pe_sum) / ce_sum * 100.0) if ce_sum != 0 else 0.0
+
+    st.markdown("---")
+    s1, s2, s3, s4 = st.columns([1.2, 1.2, 1.2, 1.2])
+    with s1:
+        st.caption("CE TOTAL (GREEN BOX)")
+        st.markdown(f'<div class="ce-total-box">{ce_sum:,.2f}</div>', unsafe_allow_html=True)
+    with s2:
+        st.caption("PE TOTAL (RED BOX)")
+        st.markdown(f'<div class="pe-total-box">{pe_sum:,.2f}</div>', unsafe_allow_html=True)
+    with s3:
+        st.caption("NET DIFFERENCE (CE − PE)")
+        st.metric("NET VALUE", f"{net_diff:+,.2f}")
+    with s4:
+        st.caption("DELTA % ((CE − PE) / CE)")
+        st.markdown(f'<div class="delta-pct-box">DELTA: {delta_pct:+.2f}%</div>', unsafe_allow_html=True)
