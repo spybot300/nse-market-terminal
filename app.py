@@ -75,14 +75,12 @@ st.markdown(
 DATA_DIR = Path("/tmp/nse_cache")
 DATA_DIR.mkdir(exist_ok=True)
 
-# --- NSE Indices Config (Direct NSE API) ---
 NSE_INDICES = {
     "NIFTY": {"step": 50, "tv_spot": "NSE:NIFTY", "tv_fut": "NSE:NIFTY1!", "tv_opt": "NSE:NIFTY", "tv_exp": "261201"},
     "BANKNIFTY": {"step": 100, "tv_spot": "NSE:BANKNIFTY", "tv_fut": "NSE:BANKNIFTY1!", "tv_opt": "NSE:BANKNIFTY", "tv_exp": "261230"},
     "FINNIFTY": {"step": 50, "tv_spot": "NSE:FINNIFTY", "tv_fut": "NSE:FINNIFTY1!", "tv_opt": "NSE:FINNIFTY", "tv_exp": "261229"},
 }
 
-# --- MCX Commodities Only (Authenticated TradingView Session ID) ---
 MCX_COMMODITIES = {
     "GOLD (MCX)": {"fut": "MCX:GOLD1!", "opt_prefix": "MCX:GOLD", "step": 500, "default_exp": "261224"},
     "GOLDM (MCX)": {"fut": "MCX:GOLDM1!", "opt_prefix": "MCX:GOLDM", "step": 500, "default_exp": "261224"},
@@ -92,7 +90,6 @@ MCX_COMMODITIES = {
     "NATURALGAS (MCX)": {"fut": "MCX:NATURALGAS1!", "opt_prefix": "MCX:NATURALGAS", "step": 5, "default_exp": "261223"},
 }
 
-# --- TradingView Session ID -> Auth Token Resolver ---
 def resolve_tv_auth_token(session_id: str) -> str:
     if not session_id:
         return "unauthorized_user_token"
@@ -117,12 +114,17 @@ def get_nse_client():
 @st.cache_resource
 def get_tv_store(session_id: str = ""):
     auth_token = resolve_tv_auth_token(session_id)
+    # Pre-seed all MCX futures so they subscribe immediately inside on_open()
+    initial_symbols = {cfg["fut"] for cfg in MCX_COMMODITIES.values()}
     store = {
         "quotes": {},
+        "desired": set(initial_symbols),
         "subscribed": set(),
         "ws": None,
         "session": "",
-        "auth_status": "Authenticated TV Session (Real-Time)" if auth_token != "unauthorized_user_token" else "Guest TV Stream (Add TV_SESSION_ID)",
+        "connected": False,
+        "last_error": "",
+        "auth_status": "Authenticated TV Session" if auth_token != "unauthorized_user_token" else "Guest TV Stream",
     }
 
     def gen_session():
@@ -138,9 +140,12 @@ def get_tv_store(session_id: str = ""):
                 sess = gen_session()
                 store["session"] = sess
                 store["subscribed"] = set()
+                store["connected"] = False
 
                 def on_open(ws):
                     store["ws"] = ws
+                    store["connected"] = True
+                    store["last_error"] = ""
                     send_msg(ws, "set_auth_token", [auth_token])
                     send_msg(ws, "quote_create_session", [sess])
                     send_msg(
@@ -148,6 +153,11 @@ def get_tv_store(session_id: str = ""):
                         "quote_set_fields",
                         [sess, "lp", "ch", "chp", "volume", "open_price", "high_price", "low_price", "prev_close_price"],
                     )
+                    # Subscribe to all desired symbols right inside on_open so weekend snapshots aren't missed
+                    syms = list(store["desired"])
+                    if syms:
+                        send_msg(ws, "quote_add_symbols", [sess] + syms)
+                        store["subscribed"].update(syms)
 
                 def on_message(ws, message):
                     if "~h~" in message:
@@ -158,36 +168,51 @@ def get_tv_store(session_id: str = ""):
                             continue
                         try:
                             obj = json.loads(part)
-                            if obj.get("m") == "qsd":
+                            m_type = obj.get("m")
+                            if m_type == "qsd":
                                 p = obj.get("p", [])
                                 if len(p) >= 2 and isinstance(p[1], dict):
                                     sym = p[1].get("n")
                                     vals = p[1].get("v", {})
                                     if sym:
                                         store["quotes"].setdefault(sym, {}).update(vals)
+                            elif m_type == "protocol_error":
+                                store["last_error"] = str(obj.get("p", ""))
                         except Exception:
                             pass
 
+                def on_error(ws, err):
+                    store["last_error"] = str(err)
+                    store["connected"] = False
+
+                def on_close(ws, *args):
+                    store["connected"] = False
+                    store["ws"] = None
+
                 ws_app = WebSocketApp(
                     "wss://data.tradingview.com/socket.io/websocket",
-                    header={"Origin": "https://www.tradingview.com"},
+                    header={"Origin": "https://www.tradingview.com", "User-Agent": "Mozilla/5.0"},
                     on_open=on_open,
                     on_message=on_message,
+                    on_error=on_error,
+                    on_close=on_close,
                 )
                 ws_app.run_forever(ping_interval=20, ping_timeout=10)
-            except Exception:
-                pass
+            except Exception as e:
+                store["last_error"] = str(e)
             time.sleep(2)
 
     threading.Thread(target=worker, daemon=True).start()
     return store
 
 def ensure_tv_subscriptions(store, tickers):
+    valid = [t for t in tickers if t]
+    store["desired"].update(valid)
     ws = store.get("ws")
     sess = store.get("session")
-    if not ws or not sess:
+    if not ws or not sess or not store.get("connected"):
         return
-    missing = [t for t in tickers if t and t not in store["subscribed"]]
+    missing = [t for t in valid if t not in store["subscribed"]]
     if missing:
         try:
             payload = json.dumps({"m": "quote_add_symbols", "p": [sess] + missing})
@@ -196,7 +221,6 @@ def ensure_tv_subscriptions(store, tickers):
         except Exception:
             store["subscribed"].clear()
 
-# --- NSE API Option Chain Fetcher ---
 @st.cache_data(ttl=5)
 def fetch_nse_api_chain(symbol: str, selected_expiry: str):
     try:
@@ -208,10 +232,7 @@ def fetch_nse_api_chain(symbol: str, selected_expiry: str):
         active_exp = exps[0] if (selected_expiry == "AUTO" and exps) else selected_expiry
 
         rec_rows = records.get("data", [])
-        matching = [r for r in rec_rows if r.get("expiryDate") == active_exp]
-        if not matching:
-            matching = filtered.get("data", []) or rec_rows
-
+        matching = [r for r in rec_rows if r.get("expiryDate") == active_exp] or filtered.get("data", []) or rec_rows
         spot = records.get("underlyingValue", 0)
         if not spot:
             for r in matching:
@@ -233,15 +254,7 @@ def fetch_nse_api_chain(symbol: str, selected_expiry: str):
         if tot_pe == 0 and isinstance(filtered.get("PE"), dict):
             tot_pe = filtered["PE"].get("totOI", 0) or 0
 
-        return {
-            "ok": True,
-            "spot": spot,
-            "expiries": exps[:8],
-            "active_exp": active_exp,
-            "strikes_map": strikes_map,
-            "tot_ce": tot_ce,
-            "tot_pe": tot_pe,
-        }
+        return {"ok": True, "spot": spot, "expiries": exps[:8], "active_exp": active_exp, "strikes_map": strikes_map, "tot_ce": tot_ce, "tot_pe": tot_pe}
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
@@ -286,7 +299,7 @@ with st.sidebar:
             "🥇 MCX Live (TV Session ID: 1s Chain)",
             "📊 All MCX Watchlist (1s Overview)",
         ],
-        index=0,
+        index=1,
     )
     strike_cnt = st.select_slider("Strikes Around ATM (±)", options=[3, 5, 7, 10, 12], value=5)
     auto_stream = st.toggle("Live Auto-Refresh", value=True)
@@ -303,9 +316,10 @@ with st.sidebar:
 
     if st.button("🔄 REFRESH NOW", width="stretch", type="primary"):
         st.cache_data.clear()
+        st.cache_resource.clear()
         st.rerun()
 
-# --- VIEW 1: NSE Live (Direct NSE API + Automatic TV Fallback if Cloud IP Blocked) ---
+# --- VIEW 1: NSE Live ---
 if "NSE Live" in terminal_view:
     nse_sym = st.selectbox("Index", list(NSE_INDICES.keys()), index=0)
     init_data = fetch_nse_api_chain(nse_sym, "AUTO")
@@ -340,68 +354,26 @@ if "NSE Live" in terminal_view:
             m5.metric("PCR", f"{pcr:.2f}")
             m6.metric("MAX PAIN", f"{max_pain:,}")
 
-            target_strikes = (
-                [atm + (i * step) for i in range(-strike_cnt, strike_cnt + 1)]
-                if atm
-                else sorted(data["strikes_map"].keys())[:11]
-            )
-
+            target_strikes = [atm + (i * step) for i in range(-strike_cnt, strike_cnt + 1)] if atm else sorted(data["strikes_map"].keys())[:11]
             rows = []
             for s in target_strikes:
                 item = data["strikes_map"].get(s, {})
                 ce, pe = item.get("CE", {}), item.get("PE", {})
                 rows.append({
-                    "CE OI": ce.get("openInterest", 0),
-                    "CE OI CHG": ce.get("changeinOpenInterest", 0),
-                    "CE VOL": ce.get("totalTradedVolume", 0),
-                    "CE IV": ce.get("impliedVolatility", 0.0),
-                    "CE CHG": direct_price_change(ce),
-                    "CE LTP": ce.get("lastPrice", 0.0),
+                    "CE OI": ce.get("openInterest", 0), "CE OI CHG": ce.get("changeinOpenInterest", 0),
+                    "CE VOL": ce.get("totalTradedVolume", 0), "CE IV": ce.get("impliedVolatility", 0.0),
+                    "CE CHG": direct_price_change(ce), "CE LTP": ce.get("lastPrice", 0.0),
                     "STRIKE": s,
-                    "PE LTP": pe.get("lastPrice", 0.0),
-                    "PE CHG": direct_price_change(pe),
-                    "PE IV": pe.get("impliedVolatility", 0.0),
-                    "PE VOL": pe.get("totalTradedVolume", 0),
-                    "PE OI CHG": pe.get("changeinOpenInterest", 0),
-                    "PE OI": pe.get("openInterest", 0),
+                    "PE LTP": pe.get("lastPrice", 0.0), "PE CHG": direct_price_change(pe),
+                    "PE IV": pe.get("impliedVolatility", 0.0), "PE VOL": pe.get("totalTradedVolume", 0),
+                    "PE OI CHG": pe.get("changeinOpenInterest", 0), "PE OI": pe.get("openInterest", 0),
                 })
-
             df = pd.DataFrame(rows)
-
-            def style_nse_chain(row):
-                styles = [""] * len(row)
-                if row["STRIKE"] == atm:
-                    styles = ["background-color: #423618; color: #FDE68A; font-weight: bold"] * len(row)
-                else:
-                    styles[6] = "background-color: #1E293B; font-weight: bold; color: #38BDF8"
-                for col_name in ("CE CHG", "PE CHG", "CE OI CHG", "PE OI CHG"):
-                    idx = df.columns.get_loc(col_name)
-                    val = row[col_name]
-                    if isinstance(val, (int, float)):
-                        if val > 0:
-                            styles[idx] += "; color: #4ADE80; font-weight: 600"
-                        elif val < 0:
-                            styles[idx] += "; color: #F87171; font-weight: 600"
-                return styles
-
-            st.dataframe(
-                df.style.apply(style_nse_chain, axis=1).format({
-                    "CE OI": "{:,.0f}", "CE OI CHG": "{:+,.0f}", "CE VOL": "{:,.0f}",
-                    "CE IV": "{:.2f}", "CE CHG": "{:+.2f}", "CE LTP": "{:,.2f}",
-                    "STRIKE": "{:,.0f}",
-                    "PE LTP": "{:,.2f}", "PE CHG": "{:+.2f}", "PE IV": "{:.2f}",
-                    "PE VOL": "{:,.0f}", "PE OI CHG": "{:+,.0f}", "PE OI": "{:,.0f}",
-                }, na_rep="-"),
-                width="stretch",
-                hide_index=True,
-                height=470,
-            )
+            st.dataframe(df, width="stretch", hide_index=True, height=470)
 
         render_nse_api_terminal()
-
     else:
-        # Automatic Cloud Fallback when NSE Akamai blocks non-Indian datacenter IP
-        st.warning(f"NSE API blocked on this cloud server IP (`{init_data['error']}`). Switching to live TradingView 1s stream for {nse_sym}:")
+        st.warning(f"NSE API blocked on this cloud server IP (`{init_data['error']}`). Switching to TradingView 1s stream for {nse_sym}:")
         tv_store = get_tv_store(tv_session_input)
         cfg = NSE_INDICES[nse_sym]
         tv_exp = st.text_input("Expiry Code (YYMMDD)", value=cfg["tv_exp"], key=f"tv_fb_{nse_sym}")
@@ -412,48 +384,24 @@ if "NSE Live" in terminal_view:
             ensure_tv_subscriptions(tv_store, [cfg["tv_spot"], cfg["tv_fut"]])
             q_spot = tv_store["quotes"].get(cfg["tv_spot"], {})
             q_fut = tv_store["quotes"].get(cfg["tv_fut"], {})
-            spot_lp = q_spot.get("lp", 0)
-            fut_lp = q_fut.get("lp", 0)
+            spot_lp, fut_lp = q_spot.get("lp", 0), q_fut.get("lp", 0)
             step = cfg["step"]
             ref = spot_lp or fut_lp
             atm = int(round(float(ref) / step) * step) if ref else 0
-
             target_strikes = [atm + (i * step) for i in range(-strike_cnt, strike_cnt + 1)] if atm else []
             ensure_tv_subscriptions(tv_store, [f"{cfg['tv_opt']}{tv_exp}{side}{s}" for s in target_strikes for side in ("C", "P")])
 
-            st.markdown(
-                f'<div class="terminal-banner">🇮🇳 {nse_sym} ({tv_exp}) &nbsp;|&nbsp; {tv_store["auth_status"]} &nbsp;|&nbsp; SYNC: {now_str}</div>',
-                unsafe_allow_html=True,
-            )
+            st.markdown(f'<div class="terminal-banner">🇮🇳 {nse_sym} ({tv_exp}) &nbsp;|&nbsp; {tv_store["auth_status"]} &nbsp;|&nbsp; SYNC: {now_str}</div>', unsafe_allow_html=True)
             m1, m2, m3 = st.columns(3)
-            m1.metric("SPOT LTP", f"{spot_lp:,.2f}" if spot_lp else "Connecting...", f"{q_spot.get('ch', 0):+.2f}" if q_spot.get("ch") is not None else None)
-            m2.metric("FUTURES LTP", f"{fut_lp:,.2f}" if fut_lp else "Connecting...", f"{q_fut.get('ch', 0):+.2f}" if q_fut.get("ch") is not None else None)
+            m1.metric("SPOT LTP", f"{spot_lp:,.2f}" if spot_lp else "Connecting...")
+            m2.metric("FUTURES LTP", f"{fut_lp:,.2f}" if fut_lp else "Connecting...")
             m3.metric("ATM STRIKE", f"{atm:,}" if atm else "-")
-
             if target_strikes:
-                rows = []
-                for s in target_strikes:
-                    ce = tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}C{s}", {})
-                    pe = tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}P{s}", {})
-                    rows.append({
-                        "CE VOL": ce.get("volume", 0), "CE CHG": ce.get("ch", 0.0), "CE LTP": ce.get("lp", 0.0),
-                        "STRIKE": s,
-                        "PE LTP": pe.get("lp", 0.0), "PE CHG": pe.get("ch", 0.0), "PE VOL": pe.get("volume", 0),
-                    })
-                df = pd.DataFrame(rows)
-                st.dataframe(
-                    df.style.apply(lambda r: ["background-color: #423618; color: #FDE68A; font-weight: bold"] * len(r) if r["STRIKE"] == atm else [""] * len(r), axis=1).format({
-                        "CE VOL": "{:,.0f}", "CE CHG": "{:+.2f}", "CE LTP": "{:,.2f}", "STRIKE": "{:,.0f}",
-                        "PE LTP": "{:,.2f}", "PE CHG": "{:+.2f}", "PE VOL": "{:,.0f}",
-                    }, na_rep="-"),
-                    width="stretch",
-                    hide_index=True,
-                    height=460,
-                )
-
+                rows = [{"CE CHG": tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}C{s}", {}).get("ch", 0.0), "CE LTP": tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}C{s}", {}).get("lp", 0.0), "STRIKE": s, "PE LTP": tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}P{s}", {}).get("lp", 0.0), "PE CHG": tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}P{s}", {}).get("ch", 0.0)} for s in target_strikes]
+                st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True, height=460)
         render_nse_tv_fallback()
 
-# --- VIEW 2: MCX Live (Authenticated TradingView Session ID 1s Option Chain) ---
+# --- VIEW 2: MCX Live ---
 elif "MCX Live" in terminal_view:
     tv_store = get_tv_store(tv_session_input)
     c1, c2 = st.columns([1, 1])
@@ -469,27 +417,28 @@ elif "MCX Live" in terminal_view:
         cfg = MCX_COMMODITIES[mcx_name]
         ensure_tv_subscriptions(tv_store, [cfg["fut"]])
 
+        if tv_store["last_error"]:
+            st.error(f"TradingView WebSocket Error: `{tv_store['last_error']}`")
+
         q_fut = tv_store["quotes"].get(cfg["fut"], {})
-        fut_lp = q_fut.get("lp", 0)
+        fut_lp = q_fut.get("lp") or q_fut.get("prev_close_price") or 0
         step = cfg["step"]
         atm = int(round(float(fut_lp) / step) * step) if fut_lp else 0
 
         target_strikes = [atm + (i * step) for i in range(-strike_cnt, strike_cnt + 1)] if atm else []
-        opt_tickers = []
-        for s in target_strikes:
-            opt_tickers.append(f"{cfg['opt_prefix']}{opt_code}C{s}")
-            opt_tickers.append(f"{cfg['opt_prefix']}{opt_code}P{s}")
+        opt_tickers = [f"{cfg['opt_prefix']}{opt_code}{side}{s}" for s in target_strikes for side in ("C", "P")]
         ensure_tv_subscriptions(tv_store, opt_tickers)
 
+        ws_state = "🟢 Connected" if tv_store["connected"] else "🟡 Connecting..."
         st.markdown(
-            f'<div class="terminal-banner">🥇 {mcx_name} ({opt_code}) &nbsp;|&nbsp; {tv_store["auth_status"]} &nbsp;|&nbsp; SYNC: {now_str}</div>',
+            f'<div class="terminal-banner">🥇 {mcx_name} ({opt_code}) &nbsp;|&nbsp; {tv_store["auth_status"]} ({ws_state}) &nbsp;|&nbsp; SYNC: {now_str}</div>',
             unsafe_allow_html=True,
         )
 
         m1, m2, m3, m4 = st.columns(4)
         m1.metric(
             "FUTURES LTP",
-            f"{fut_lp:,.2f}" if fut_lp else "Connecting...",
+            f"{fut_lp:,.2f}" if fut_lp else "Waiting for tick...",
             f"{q_fut.get('ch', 0):+.2f} ({q_fut.get('chp', 0):+.2f}%)" if q_fut.get("ch") is not None else None,
         )
         m2.metric("ATM STRIKE", f"{atm:,}" if atm else "-")
@@ -502,17 +451,11 @@ elif "MCX Live" in terminal_view:
                 ce = tv_store["quotes"].get(f"{cfg['opt_prefix']}{opt_code}C{s}", {})
                 pe = tv_store["quotes"].get(f"{cfg['opt_prefix']}{opt_code}P{s}", {})
                 rows.append({
-                    "CE HIGH": ce.get("high_price", 0.0),
-                    "CE LOW": ce.get("low_price", 0.0),
-                    "CE VOL": ce.get("volume", 0),
-                    "CE CHG": ce.get("ch", 0.0),
-                    "CE LTP": ce.get("lp", 0.0),
+                    "CE HIGH": ce.get("high_price", 0.0), "CE LOW": ce.get("low_price", 0.0),
+                    "CE VOL": ce.get("volume", 0), "CE CHG": ce.get("ch", 0.0), "CE LTP": ce.get("lp", 0.0),
                     "STRIKE": s,
-                    "PE LTP": pe.get("lp", 0.0),
-                    "PE CHG": pe.get("ch", 0.0),
-                    "PE VOL": pe.get("volume", 0),
-                    "PE LOW": pe.get("low_price", 0.0),
-                    "PE HIGH": pe.get("high_price", 0.0),
+                    "PE LTP": pe.get("lp", 0.0), "PE CHG": pe.get("ch", 0.0),
+                    "PE VOL": pe.get("volume", 0), "PE LOW": pe.get("low_price", 0.0), "PE HIGH": pe.get("high_price", 0.0),
                 })
             df = pd.DataFrame(rows)
 
@@ -535,15 +478,16 @@ elif "MCX Live" in terminal_view:
             st.dataframe(
                 df.style.apply(style_mcx_chain, axis=1).format({
                     "CE HIGH": "{:,.2f}", "CE LOW": "{:,.2f}", "CE VOL": "{:,.0f}",
-                    "CE CHG": "{:+.2f}", "CE LTP": "{:,.2f}",
-                    "STRIKE": "{:,.0f}",
-                    "PE LTP": "{:,.2f}", "PE CHG": "{:+.2f}",
-                    "PE VOL": "{:,.0f}", "PE LOW": "{:,.2f}", "PE HIGH": "{:,.2f}",
+                    "CE CHG": "{:+.2f}", "CE LTP": "{:,.2f}", "STRIKE": "{:,.0f}",
+                    "PE LTP": "{:,.2f}", "PE CHG": "{:+.2f}", "PE VOL": "{:,.0f}",
+                    "PE LOW": "{:,.2f}", "PE HIGH": "{:,.2f}",
                 }, na_rep="-"),
                 width="stretch",
                 hide_index=True,
                 height=460,
             )
+        else:
+            st.info("Waiting for initial MCX Futures price snapshot from TradingView (note: MCX market is closed on weekends, so ticks arrive once on connect or live Mon–Fri 9:00 AM–11:55 PM IST).")
 
     render_mcx_chain()
 
@@ -556,47 +500,29 @@ else:
         now_str = datetime.datetime.now().strftime("%H:%M:%S")
         ensure_tv_subscriptions(tv_store, [cfg["fut"] for cfg in MCX_COMMODITIES.values()])
 
+        ws_state = "🟢 Connected" if tv_store["connected"] else "🟡 Connecting..."
         st.markdown(
-            f'<div class="terminal-banner">📊 ALL MCX COMMODITIES LIVE WATCHLIST &nbsp;|&nbsp; {tv_store["auth_status"]} &nbsp;|&nbsp; SYNC: {now_str}</div>',
+            f'<div class="terminal-banner">📊 ALL MCX COMMODITIES WATCHLIST &nbsp;|&nbsp; {tv_store["auth_status"]} ({ws_state}) &nbsp;|&nbsp; SYNC: {now_str}</div>',
             unsafe_allow_html=True,
         )
 
         watch_rows = []
         for label, cfg in MCX_COMMODITIES.items():
             q = tv_store["quotes"].get(cfg["fut"], {})
-            lp = q.get("lp", 0.0)
+            lp = q.get("lp") or q.get("prev_close_price") or 0.0
             step = cfg["step"]
             atm = int(round(float(lp) / step) * step) if lp else 0
             watch_rows.append({
-                "COMMODITY": label,
-                "TICKER": cfg["fut"],
-                "LTP": lp,
-                "CHG": q.get("ch", 0.0),
-                "CHG %": q.get("chp", 0.0),
-                "ATM STRIKE": atm,
-                "OPEN": q.get("open_price", 0.0),
-                "HIGH": q.get("high_price", 0.0),
-                "LOW": q.get("low_price", 0.0),
-                "PREV CLOSE": q.get("prev_close_price", 0.0),
+                "COMMODITY": label, "TICKER": cfg["fut"], "LTP": lp,
+                "CHG": q.get("ch", 0.0), "CHG %": q.get("chp", 0.0), "ATM STRIKE": atm,
+                "OPEN": q.get("open_price", 0.0), "HIGH": q.get("high_price", 0.0),
+                "LOW": q.get("low_price", 0.0), "PREV CLOSE": q.get("prev_close_price", 0.0),
                 "VOLUME": q.get("volume", 0),
             })
 
         wdf = pd.DataFrame(watch_rows)
-
-        def style_watch(row):
-            styles = [""] * len(row)
-            for col_name in ("CHG", "CHG %"):
-                idx = wdf.columns.get_loc(col_name)
-                val = row[col_name]
-                if isinstance(val, (int, float)):
-                    if val > 0:
-                        styles[idx] = "color: #4ADE80; font-weight: bold"
-                    elif val < 0:
-                        styles[idx] = "color: #F87171; font-weight: bold"
-            return styles
-
         st.dataframe(
-            wdf.style.apply(style_watch, axis=1).format({
+            wdf.style.format({
                 "LTP": "{:,.2f}", "CHG": "{:+.2f}", "CHG %": "{:+.2f}%",
                 "ATM STRIKE": "{:,.0f}", "OPEN": "{:,.2f}", "HIGH": "{:,.2f}",
                 "LOW": "{:,.2f}", "PREV CLOSE": "{:,.2f}", "VOLUME": "{:,.0f}",
