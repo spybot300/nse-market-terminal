@@ -753,10 +753,10 @@ else:
     st.markdown("---")
     s1, s2, s3, s4 = st.columns([1.2, 1.2, 1.2, 1.2])
     with s1:
-        st.caption("CE TOTAL (GREEN BOX)")
+        st.caption("CE TOTAL")
         st.markdown(f'<div class="ce-total-box">{ce_sum:,.2f}</div>', unsafe_allow_html=True)
     with s2:
-        st.caption("PE TOTAL (RED BOX)")
+        st.caption("PE TOTAL")
         st.markdown(f'<div class="pe-total-box">{pe_sum:,.2f}</div>', unsafe_allow_html=True)
     with s3:
         st.caption("NET DIFFERENCE (CE − PE)")
