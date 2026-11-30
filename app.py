@@ -147,7 +147,7 @@ NSE_INDICES = {
 
 MCX_COMMODITIES = {
     "GOLD (MCX)": {"root": "GOLD", "fut": "MCX:GOLD1!", "step": 1000, "lot": 100, "fallback_prefix": "MCX:GOLDG2027"},
-    "GOLDM (MCX)": {"root": "GOLDM", "fut": "MCX:GOLDM1!", "step": 500, "lot": 10, "fallback_prefix": "MCX:GOLDMZ2026"},
+    "GOLDM (MCX)": {"root": "GOLDM", "fut": "MCX:GOLDM1!", "step": 1000, "lot": 10, "fallback_prefix": "MCX:GOLDMZ2026"},
     "SILVER (MCX)": {"root": "SILVER", "fut": "MCX:SILVER1!", "step": 1000, "lot": 30, "fallback_prefix": "MCX:SILVERH2027"},
     "SILVERM (MCX)": {"root": "SILVERM", "fut": "MCX:SILVERM1!", "step": 1000, "lot": 5, "fallback_prefix": "MCX:SILVERMG2027"},
     "CRUDEOIL (MCX)": {"root": "CRUDEOIL", "fut": "MCX:CRUDEOIL1!", "step": 50, "lot": 100, "fallback_prefix": "MCX:CRUDEOILZ2026"},
