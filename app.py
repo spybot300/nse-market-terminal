@@ -408,13 +408,14 @@ NSE_INDICES = {
     },
 }
 
+# Active MCX Option Contracts for Dec 2026 / Jan-Feb 2027
 MCX_COMMODITIES = {
     "GOLD (MCX)": {"root": "GOLD", "fut": "MCX:GOLD1!", "step": 1000, "lot": 100, "fallback_prefix": "MCX:GOLDG2027"},
-    "GOLDM (MCX)": {"root": "GOLDM", "fut": "MCX:GOLDM1!", "step": 500, "lot": 10, "fallback_prefix": "MCX:GOLDMZ2026"},
+    "GOLDM (MCX)": {"root": "GOLDM", "fut": "MCX:GOLDM1!", "step": 500, "lot": 10, "fallback_prefix": "MCX:GOLDMF2027"},
     "SILVER (MCX)": {"root": "SILVER", "fut": "MCX:SILVER1!", "step": 1000, "lot": 30, "fallback_prefix": "MCX:SILVERH2027"},
     "SILVERM (MCX)": {"root": "SILVERM", "fut": "MCX:SILVERM1!", "step": 1000, "lot": 5, "fallback_prefix": "MCX:SILVERMG2027"},
-    "CRUDEOIL (MCX)": {"root": "CRUDEOIL", "fut": "MCX:CRUDEOIL1!", "step": 50, "lot": 100, "fallback_prefix": "MCX:CRUDEOILZ2026"},
-    "NATURALGAS (MCX)": {"root": "NATURALGAS", "fut": "MCX:NATURALGAS1!", "step": 5, "lot": 1250, "fallback_prefix": "MCX:NATURALGASZ2026"},
+    "CRUDEOIL (MCX)": {"root": "CRUDEOIL", "fut": "MCX:CRUDEOIL1!", "step": 50, "lot": 100, "fallback_prefix": "MCX:CRUDEOILF2027"},
+    "NATURALGAS (MCX)": {"root": "NATURALGAS", "fut": "MCX:NATURALGAS1!", "step": 5, "lot": 1250, "fallback_prefix": "MCX:NATURALGASF2027"},
 }
 
 DELTA_INSTRUMENTS = {
@@ -422,14 +423,14 @@ DELTA_INSTRUMENTS = {
     "BANKNIFTY": {"source": "NSE", "sym": "BANKNIFTY", "root": "BANKNIFTY", "step": 100, "lot": 30, "short_margin": 135000.0, "tv_ref": "NSE:BANKNIFTY1!", "tv_opt": "NSE:BANKNIFTY", "exp_map": NSE_INDICES["BANKNIFTY"]["exp_map"]},
     "FINNIFTY": {"source": "NSE", "sym": "FINNIFTY", "root": "FINNIFTY", "step": 50, "lot": 65, "short_margin": 105000.0, "tv_ref": "NSE:FINNIFTY1!", "tv_opt": "NSE:FINNIFTY", "exp_map": NSE_INDICES["FINNIFTY"]["exp_map"]},
     "GOLD": {"source": "MCX", "sym": "GOLD", "root": "GOLD", "step": 1000, "lot": 100, "short_margin": 180000.0, "tv_ref": "MCX:GOLD1!", "tv_opt": "MCX:GOLDG2027", "exp_map": {"MCX:GOLDG2027": "MCX:GOLDG2027"}},
-    "GOLDM": {"source": "MCX", "sym": "GOLDM", "root": "GOLDM", "step": 500, "lot": 10, "short_margin": 20000.0, "tv_ref": "MCX:GOLDM1!", "tv_opt": "MCX:GOLDMZ2026", "exp_map": {"MCX:GOLDMZ2026": "MCX:GOLDMZ2026"}},
+    "GOLDM": {"source": "MCX", "sym": "GOLDM", "root": "GOLDM", "step": 500, "lot": 10, "short_margin": 20000.0, "tv_ref": "MCX:GOLDM1!", "tv_opt": "MCX:GOLDMF2027", "exp_map": {"MCX:GOLDMF2027": "MCX:GOLDMF2027"}},
     "SILVER": {"source": "MCX", "sym": "SILVER", "root": "SILVER", "step": 1000, "lot": 30, "short_margin": 195000.0, "tv_ref": "MCX:SILVER1!", "tv_opt": "MCX:SILVERH2027", "exp_map": {"MCX:SILVERH2027": "MCX:SILVERH2027"}},
     "SILVERM": {"source": "MCX", "sym": "SILVERM", "root": "SILVERM", "step": 1000, "lot": 5, "short_margin": 35000.0, "tv_ref": "MCX:SILVERM1!", "tv_opt": "MCX:SILVERMG2027", "exp_map": {"MCX:SILVERMG2027": "MCX:SILVERMG2027"}},
-    "CRUDEOIL": {"source": "MCX", "sym": "CRUDEOIL", "root": "CRUDEOIL", "step": 50, "lot": 100, "short_margin": 95000.0, "tv_ref": "MCX:CRUDEOIL1!", "tv_opt": "MCX:CRUDEOILZ2026", "exp_map": {"MCX:CRUDEOILZ2026": "MCX:CRUDEOILZ2026"}},
-    "NATURALGAS": {"source": "MCX", "sym": "NATURALGAS", "root": "NATURALGAS", "step": 5, "lot": 1250, "short_margin": 85000.0, "tv_ref": "MCX:NATURALGAS1!", "tv_opt": "MCX:NATURALGASZ2026", "exp_map": {"MCX:NATURALGASZ2026": "MCX:NATURALGASZ2026"}},
+    "CRUDEOIL": {"source": "MCX", "sym": "CRUDEOIL", "root": "CRUDEOIL", "step": 50, "lot": 100, "short_margin": 95000.0, "tv_ref": "MCX:CRUDEOIL1!", "tv_opt": "MCX:CRUDEOILF2027", "exp_map": {"MCX:CRUDEOILF2027": "MCX:CRUDEOILF2027"}},
+    "NATURALGAS": {"source": "MCX", "sym": "NATURALGAS", "root": "NATURALGAS", "step": 5, "lot": 1250, "short_margin": 85000.0, "tv_ref": "MCX:NATURALGAS1!", "tv_opt": "MCX:NATURALGASF2027", "exp_map": {"MCX:NATURALGASF2027": "MCX:NATURALGASF2027"}},
 }
 
-@st.cache_data(ttl=1800)
+@st.cache_data(ttl=900)
 def discover_tv_mcx_prefixes(root_symbol: str, approx_price: float = 0.0):
     prefixes = {}
     strikes_found = []
@@ -462,6 +463,9 @@ def discover_tv_mcx_prefixes(root_symbol: str, approx_price: float = 0.0):
                     m = pat.match(sym)
                     if m:
                         pref = f"MCX:{m.group(1)}"
+                        # Skip expired 2025 or early-2026 contracts if 2027/active contracts exist
+                        if "2025" in pref:
+                            continue
                         label = f"{pref} ({desc})" if desc else pref
                         prefixes[pref] = label
                         strikes_found.append(float(m.group(3)))
@@ -521,6 +525,7 @@ def get_tv_store(session_id: str = ""):
         "ws": None,
         "session": "",
         "connected": False,
+        "last_tick_ts": 0.0,
         "last_error": "",
         "auth_status": "Connected" if auth_token != "unauthorized_user_token" else "Guest Stream",
     }
@@ -543,6 +548,7 @@ def get_tv_store(session_id: str = ""):
                 def on_open(ws):
                     store["ws"] = ws
                     store["connected"] = True
+                    store["last_tick_ts"] = time.time()
                     store["last_error"] = ""
                     send_msg(ws, "set_auth_token", [auth_token])
                     send_msg(ws, "quote_create_session", [sess])
@@ -557,6 +563,7 @@ def get_tv_store(session_id: str = ""):
                         store["subscribed"].update(syms)
 
                 def on_message(ws, message):
+                    store["last_tick_ts"] = time.time()
                     if "~h~" in message:
                         ws.send(message)
                         return
@@ -599,27 +606,45 @@ def get_tv_store(session_id: str = ""):
                     on_error=on_error,
                     on_close=on_close,
                 )
-                ws_app.run_forever(ping_interval=20, ping_timeout=10)
+                ws_app.run_forever(ping_interval=15, ping_timeout=8)
             except Exception as e:
                 store["last_error"] = str(e)
-            time.sleep(2)
+            time.sleep(1.5)
 
     threading.Thread(target=worker, daemon=True).start()
     return store
 
 def ensure_tv_subscriptions(store, tickers):
     valid = [t for t in tickers if t]
+    if not valid:
+        return
     store["desired"].update(valid)
     ws = store.get("ws")
     sess = store.get("session")
+
+    # Watchdog: if socket looks connected but hasn't received any packet/heartbeat in >25s, force close to trigger immediate reconnect
+    if ws and store.get("connected") and store.get("last_tick_ts", 0) > 0:
+        if (time.time() - store["last_tick_ts"]) > 25:
+            try:
+                ws.close()
+            except Exception:
+                pass
+            store["connected"] = False
+            store["subscribed"].clear()
+            return
+
     if not ws or not sess or not store.get("connected"):
         return
+
     missing = [t for t in valid if t not in store["subscribed"]]
     if missing:
         try:
-            payload = json.dumps({"m": "quote_add_symbols", "p": [sess] + missing}, separators=(",", ":"))
-            ws.send(f"~m~{len(payload)}~m~{payload}")
-            store["subscribed"].update(missing)
+            # Send in chunks of 30 symbols so TradingView never drops large subscription frames
+            for i in range(0, len(missing), 30):
+                chunk = missing[i:i + 30]
+                payload = json.dumps({"m": "quote_add_symbols", "p": [sess] + chunk}, separators=(",", ":"))
+                ws.send(f"~m~{len(payload)}~m~{payload}")
+                store["subscribed"].update(chunk)
         except Exception:
             store["subscribed"].clear()
 
@@ -882,7 +907,6 @@ def apply_single_strike_order(
     st.session_state["skip_inline_reconcile_once"] = True
 
 def process_pending_and_sl_tp_triggers():
-    """Checks pending Limit/Stop orders and active SL/TP triggers against live LTP."""
     still_pending = []
     for p_ord in st.session_state.get("pending_orders", []):
         cur_lp = get_live_option_ltp(p_ord["symbol"], p_ord["expiry"], p_ord["strike"], p_ord["opt_type"])
@@ -999,7 +1023,6 @@ def process_pending_and_sl_tp_triggers():
             st.toast(f"{hit_reason}: Squared off {sym} {s_int} {opt_t} @ ₹{cur_lp:.2f} (P&L: ₹{realized:+,.2f})", icon="🎯")
 
 def collect_all_open_positions():
-    """Aggregates every open position across all Delta Calculation sheets for the Orderbook top panel."""
     open_rows = []
     total_open_mtm = 0.0
     total_used_margin = 0.0
@@ -1121,7 +1144,6 @@ def show_order_ticket_modal():
 
     st.markdown(f"### {sym} {strike:,} {opt_type} &nbsp;·&nbsp; `{exp}`")
 
-    # 1-Click EXIT ALL Square-Off for this specific strike & side when position != 0
     if cur_signed_qty != 0:
         pos_dir = "LONG (BUY)" if cur_signed_qty > 0 else "SHORT (SELL)"
         sq_side = "SELL" if cur_signed_qty > 0 else "BUY"
@@ -1325,6 +1347,17 @@ with nav_cols[8]:
             st.session_state["tv_session_val"] = new_tv_id
             st.cache_resource.clear()
             st.rerun()
+        if st.button("🔌 Reconnect Live Socket", width="stretch"):
+            ws_obj = tv_store.get("ws")
+            if ws_obj:
+                try:
+                    ws_obj.close()
+                except Exception:
+                    pass
+            tv_store["connected"] = False
+            tv_store["subscribed"].clear()
+            st.toast("Reconnecting TradingView WebSocket...", icon="🔄")
+            st.rerun()
 
 with nav_cols[9]:
     if st.button("🔄 REFRESH", key="hdr_refresh", width="stretch"):
@@ -1508,6 +1541,7 @@ elif active_tab == "MCX Live":
         with m_col1:
             mcx_name = st.selectbox("MCX Commodity", list(MCX_COMMODITIES.keys()), index=0)
         cfg = MCX_COMMODITIES[mcx_name]
+        ensure_tv_subscriptions(tv_store, [cfg["fut"]])
         q_fut_hint = tv_store["quotes"].get(cfg["fut"], {}).get("lp") or 0
         disc_prefixes, disc_step, raw_matches = discover_tv_mcx_prefixes(cfg["root"], float(q_fut_hint))
         if not disc_prefixes:
@@ -1677,6 +1711,7 @@ elif active_tab == "Delta Calculation":
             exp_options = nse_live_data["expiries"]
             disc_step = None
         elif inst_cfg["source"] == "MCX":
+            ensure_tv_subscriptions(tv_store, [inst_cfg["tv_ref"]])
             q_hint = tv_store["quotes"].get(inst_cfg["tv_ref"], {}).get("lp") or 0
             disc_prefixes, disc_step, _ = discover_tv_mcx_prefixes(inst_cfg["root"], float(q_hint))
             exp_options = list(disc_prefixes.keys()) if disc_prefixes else list(inst_cfg["exp_map"].keys())
@@ -2252,7 +2287,7 @@ else:
         if pend_list:
             st.markdown(f"#### ⏳ Pending Limit / Stop Orders ({len(pend_list)})")
             p_df = pd.DataFrame(pend_list)[["pending_id", "time", "symbol", "expiry", "strike", "opt_type", "side", "order_type", "lots", "trigger_price", "sl_price", "tp_price"]]
-            p_df.columns = ["Pending ID", "Time", "Symbol", "Expiry", "Strike", "Type", "Action", "Order Type", "Lots", "Trigger Price", "SL", "TP"]
+            p_df.columns = ["Pending ID", "Time (IST)", "Symbol", "Expiry", "Strike", "Type", "Action", "Order Type", "Lots", "Trigger Price", "SL", "TP"]
             st.dataframe(p_df, width="stretch", hide_index=True, height=min(220, (len(p_df) + 1) * 38))
             if st.button("❌ Cancel All Pending Orders"):
                 st.session_state["pending_orders"] = []
