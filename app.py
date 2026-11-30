@@ -70,7 +70,7 @@ st.markdown(
 
     /* Top Header Brand Title */
     .brand-title {
-        font-size: 1.1rem;
+        font-size: 3.5rem;
         font-weight: 800;
         letter-spacing: 0.6px;
         color: #F8FAFC;
