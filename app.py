@@ -13,12 +13,12 @@ import streamlit as st
 from nse import NSE
 from websocket import WebSocketApp
 
-# --- Page Config (Must be first Streamlit call) ---
+# --- Page Config (Collapsed sidebar + Wide layout) ---
 st.set_page_config(
-    page_title="NSE & MCX Live Market Terminal",
+    page_title="Market Terminal | NSE & MCX Live",
     page_icon="📈",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 # --- Password Gate (Uses st.secrets["APP_PASSWORD"] on Cloud) ---
@@ -44,29 +44,96 @@ def check_password():
 if not check_password():
     st.stop()
 
-# --- Dark Navy & Gold Terminal Theme ---
+# --- Custom Top-Bar & Dark Navy/Gold Terminal CSS (Hides Left Sidebar Completely) ---
 st.markdown(
     """
     <style>
-    .stApp { background-color: #0E1726; color: #E2E8F0; }
-    section[data-testid="stSidebar"] { background-color: #162238; }
-    div[data-testid="stMetric"] {
-        background-color: #1B2A4A;
+    /* Hide left sidebar & collapse control completely */
+    section[data-testid="stSidebar"],
+    button[kind="header"],
+    div[data-testid="collapsedControl"] {
+        display: none !important;
+    }
+
+    /* Main dark background & compact top padding */
+    .stApp {
+        background-color: #0E1726;
+        color: #E2E8F0;
+    }
+    .block-container {
+        padding-top: 1.1rem !important;
+        padding-bottom: 1rem !important;
+        padding-left: 1.5rem !important;
+        padding-right: 1.5rem !important;
+        max-width: 100% !important;
+    }
+
+    /* Top Header Brand Title */
+    .brand-title {
+        font-size: 1.1rem;
+        font-weight: 800;
+        letter-spacing: 0.6px;
+        color: #F8FAFC;
+        padding-top: 6px;
+        white-space: nowrap;
+    }
+
+    /* Flat Top Navigation Tabs (Active = Gold Bottom Border, Inactive = Clean Text) */
+    div.top-nav-active button {
+        background: transparent !important;
+        border: none !important;
+        border-bottom: 3px solid #F59E0B !important;
+        border-radius: 0px !important;
+        color: #F59E0B !important;
+        font-weight: 700 !important;
+        font-size: 0.95rem !important;
+        padding: 6px 4px !important;
+        box-shadow: none !important;
+    }
+    div.top-nav-inactive button {
+        background: transparent !important;
+        border: none !important;
+        border-bottom: 3px solid transparent !important;
+        border-radius: 0px !important;
+        color: #94A3B8 !important;
+        font-weight: 500 !important;
+        font-size: 0.95rem !important;
+        padding: 6px 4px !important;
+        box-shadow: none !important;
+    }
+    div.top-nav-inactive button:hover {
+        color: #F8FAFC !important;
+        border-bottom: 3px solid #334155 !important;
+    }
+
+    /* Status pill & divider */
+    .status-pill {
+        background-color: #162238;
         border: 1px solid #2D4263;
+        border-radius: 6px;
+        padding: 6px 12px;
+        font-size: 0.82rem;
+        color: #CBD5E1;
+        text-align: center;
+        white-space: nowrap;
+    }
+    .nav-divider {
+        border-bottom: 1px solid #1E293B;
+        margin-top: 2px;
+        margin-bottom: 10px;
+    }
+
+    /* Metric Cards */
+    div[data-testid="stMetric"] {
+        background-color: #152036;
+        border: 1px solid #263859;
         border-radius: 8px;
         padding: 10px 14px;
     }
-    div[data-testid="stMetricLabel"] { color: #94A3B8 !important; font-size: 0.8rem !important; }
-    div[data-testid="stMetricValue"] { color: #F8FAFC !important; font-size: 1.25rem !important; }
-    .terminal-banner {
-        background: linear-gradient(90deg, #1B365D 0%, #2C4D75 100%);
-        padding: 12px 18px;
-        border-radius: 8px;
-        border-left: 5px solid #F59E0B;
-        margin-bottom: 14px;
-        font-weight: 600;
-        color: #FFFFFF;
-    }
+    div[data-testid="stMetricLabel"] { color: #94A3B8 !important; font-size: 0.78rem !important; }
+    div[data-testid="stMetricValue"] { color: #F8FAFC !important; font-size: 1.3rem !important; }
+
+    /* Excel Delta Summary Boxes */
     .ce-total-box {
         background: linear-gradient(90deg, #065F46 0%, #10B981 100%);
         border: 2px solid #3B82F6;
@@ -147,20 +214,28 @@ NSE_INDICES = {
 
 MCX_COMMODITIES = {
     "GOLD (MCX)": {"root": "GOLD", "fut": "MCX:GOLD1!", "step": 1000, "lot": 100, "fallback_prefix": "MCX:GOLDG2027"},
-    "GOLDM (MCX)": {"root": "GOLDM", "fut": "MCX:GOLDM1!", "step": 1000, "lot": 10, "fallback_prefix": "MCX:GOLDMZ2026"},
+    "GOLDM (MCX)": {"root": "GOLDM", "fut": "MCX:GOLDM1!", "step": 500, "lot": 10, "fallback_prefix": "MCX:GOLDMZ2026"},
     "SILVER (MCX)": {"root": "SILVER", "fut": "MCX:SILVER1!", "step": 1000, "lot": 30, "fallback_prefix": "MCX:SILVERH2027"},
     "SILVERM (MCX)": {"root": "SILVERM", "fut": "MCX:SILVERM1!", "step": 1000, "lot": 5, "fallback_prefix": "MCX:SILVERMG2027"},
     "CRUDEOIL (MCX)": {"root": "CRUDEOIL", "fut": "MCX:CRUDEOIL1!", "step": 50, "lot": 100, "fallback_prefix": "MCX:CRUDEOILZ2026"},
     "NATURALGAS (MCX)": {"root": "NATURALGAS", "fut": "MCX:NATURALGAS1!", "step": 5, "lot": 1250, "fallback_prefix": "MCX:NATURALGASZ2026"},
 }
 
-# --- Auto-Discover Exact MCX Option Ticker Prefixes & Strikes from TradingView Search ---
+DELTA_INSTRUMENTS = {
+    "NIFTY": {"source": "NSE", "sym": "NIFTY", "root": "NIFTY", "step": 50, "lot": 65, "tv_ref": "NSE:NIFTY1!", "tv_opt": "NSE:NIFTY", "exp_map": NSE_INDICES["NIFTY"]["exp_map"]},
+    "BANKNIFTY": {"source": "NSE", "sym": "BANKNIFTY", "root": "BANKNIFTY", "step": 100, "lot": 30, "tv_ref": "NSE:BANKNIFTY1!", "tv_opt": "NSE:BANKNIFTY", "exp_map": NSE_INDICES["BANKNIFTY"]["exp_map"]},
+    "FINNIFTY": {"source": "NSE", "sym": "FINNIFTY", "root": "FINNIFTY", "step": 50, "lot": 65, "tv_ref": "NSE:FINNIFTY1!", "tv_opt": "NSE:FINNIFTY", "exp_map": NSE_INDICES["FINNIFTY"]["exp_map"]},
+    "GOLD": {"source": "MCX", "sym": "GOLD", "root": "GOLD", "step": 1000, "lot": 100, "tv_ref": "MCX:GOLD1!", "tv_opt": "MCX:GOLDG2027", "exp_map": {"MCX:GOLDG2027": "MCX:GOLDG2027"}},
+    "GOLDM": {"source": "MCX", "sym": "GOLDM", "root": "GOLDM", "step": 500, "lot": 10, "tv_ref": "MCX:GOLDM1!", "tv_opt": "MCX:GOLDMZ2026", "exp_map": {"MCX:GOLDMZ2026": "MCX:GOLDMZ2026"}},
+    "SILVER": {"source": "MCX", "sym": "SILVER", "root": "SILVER", "step": 1000, "lot": 30, "tv_ref": "MCX:SILVER1!", "tv_opt": "MCX:SILVERH2027", "exp_map": {"MCX:SILVERH2027": "MCX:SILVERH2027"}},
+    "SILVERM": {"source": "MCX", "sym": "SILVERM", "root": "SILVERM", "step": 1000, "lot": 5, "tv_ref": "MCX:SILVERM1!", "tv_opt": "MCX:SILVERMG2027", "exp_map": {"MCX:SILVERMG2027": "MCX:SILVERMG2027"}},
+    "CRUDEOIL": {"source": "MCX", "sym": "CRUDEOIL", "root": "CRUDEOIL", "step": 50, "lot": 100, "tv_ref": "MCX:CRUDEOIL1!", "tv_opt": "MCX:CRUDEOILZ2026", "exp_map": {"MCX:CRUDEOILZ2026": "MCX:CRUDEOILZ2026"}},
+    "NATURALGAS": {"source": "MCX", "sym": "NATURALGAS", "root": "NATURALGAS", "step": 5, "lot": 1250, "tv_ref": "MCX:NATURALGAS1!", "tv_opt": "MCX:NATURALGASZ2026", "exp_map": {"MCX:NATURALGASZ2026": "MCX:NATURALGASZ2026"}},
+}
+
+# --- Auto-Discover Active MCX Option Contract Prefixes from TradingView Search ---
 @st.cache_data(ttl=1800)
 def discover_tv_mcx_prefixes(root_symbol: str, approx_price: float = 0.0):
-    """
-    Queries TradingView symbol search and extracts the exact option contract prefixes
-    (e.g. 'MCX:GOLDG2027', 'MCX:GOLD270127', etc.) and strike intervals.
-    """
     prefixes = {}
     strikes_found = []
     raw_matches = []
@@ -170,7 +245,6 @@ def discover_tv_mcx_prefixes(root_symbol: str, approx_price: float = 0.0):
         hint = int(round(approx_price / 100) * 100) if approx_price > 1000 else int(round(approx_price))
         queries.append(f"{root_symbol} {hint}")
 
-    # Matches any prefix ending before C/P + strike digits (e.g., GOLDG2027C125000 or GOLD270125C125000)
     pat = re.compile(rf"^({re.escape(root_symbol)}[A-Z0-9]+?)([CP])(\d+(?:\.\d+)?)$")
 
     for q_text in queries:
@@ -209,18 +283,6 @@ def discover_tv_mcx_prefixes(root_symbol: str, approx_price: float = 0.0):
             inferred_step = int(min(diffs)) if min(diffs).is_integer() else min(diffs)
 
     return prefixes, inferred_step, raw_matches
-
-DELTA_INSTRUMENTS = {
-    "NIFTY": {"source": "NSE", "sym": "NIFTY", "root": "NIFTY", "step": 50, "lot": 65, "tv_ref": "NSE:NIFTY1!", "tv_opt": "NSE:NIFTY", "exp_map": NSE_INDICES["NIFTY"]["exp_map"]},
-    "BANKNIFTY": {"source": "NSE", "sym": "BANKNIFTY", "root": "BANKNIFTY", "step": 100, "lot": 30, "tv_ref": "NSE:BANKNIFTY1!", "tv_opt": "NSE:BANKNIFTY", "exp_map": NSE_INDICES["BANKNIFTY"]["exp_map"]},
-    "FINNIFTY": {"source": "NSE", "sym": "FINNIFTY", "root": "FINNIFTY", "step": 50, "lot": 65, "tv_ref": "NSE:FINNIFTY1!", "tv_opt": "NSE:FINNIFTY", "exp_map": NSE_INDICES["FINNIFTY"]["exp_map"]},
-    "GOLD": {"source": "MCX", "sym": "GOLD", "root": "GOLD", "step": 1000, "lot": 100, "tv_ref": "MCX:GOLD1!", "tv_opt": "MCX:GOLDG2027", "exp_map": {"MCX:GOLDG2027": "MCX:GOLDG2027"}},
-    "GOLDM": {"source": "MCX", "sym": "GOLDM", "root": "GOLDM", "step": 500, "lot": 10, "tv_ref": "MCX:GOLDM1!", "tv_opt": "MCX:GOLDMZ2026", "exp_map": {"MCX:GOLDMZ2026": "MCX:GOLDMZ2026"}},
-    "SILVER": {"source": "MCX", "sym": "SILVER", "root": "SILVER", "step": 1000, "lot": 30, "tv_ref": "MCX:SILVER1!", "tv_opt": "MCX:SILVERH2027", "exp_map": {"MCX:SILVERH2027": "MCX:SILVERH2027"}},
-    "SILVERM": {"source": "MCX", "sym": "SILVERM", "root": "SILVERM", "step": 1000, "lot": 5, "tv_ref": "MCX:SILVERM1!", "tv_opt": "MCX:SILVERMG2027", "exp_map": {"MCX:SILVERMG2027": "MCX:SILVERMG2027"}},
-    "CRUDEOIL": {"source": "MCX", "sym": "CRUDEOIL", "root": "CRUDEOIL", "step": 50, "lot": 100, "tv_ref": "MCX:CRUDEOIL1!", "tv_opt": "MCX:CRUDEOILZ2026", "exp_map": {"MCX:CRUDEOILZ2026": "MCX:CRUDEOILZ2026"}},
-    "NATURALGAS": {"source": "MCX", "sym": "NATURALGAS", "root": "NATURALGAS", "step": 5, "lot": 1250, "tv_ref": "MCX:NATURALGAS1!", "tv_opt": "MCX:NATURALGASZ2026", "exp_map": {"MCX:NATURALGASZ2026": "MCX:NATURALGASZ2026"}},
-}
 
 def nse_date_to_yymmdd(date_str: str) -> str:
     for fmt in ("%d-%b-%Y", "%d-%B-%Y", "%Y-%m-%d"):
@@ -265,7 +327,7 @@ def get_tv_store(session_id: str = ""):
         "session": "",
         "connected": False,
         "last_error": "",
-        "auth_status": "Authenticated TV Session" if auth_token != "unauthorized_user_token" else "Guest TV Stream",
+        "auth_status": "Connected" if auth_token != "unauthorized_user_token" else "Guest Stream",
     }
 
     def gen_session():
@@ -428,51 +490,99 @@ def calculate_max_pain(strikes_map):
             min_loss, best_strike = loss, exp_price
     return best_strike
 
-# --- Sidebar Controls ---
+# --- Session State Init ---
+if "active_tab" not in st.session_state:
+    st.session_state["active_tab"] = "NSE Live"
+
 secret_tv_id = ""
 try:
     secret_tv_id = st.secrets.get("TV_SESSION_ID", "")
 except Exception:
     pass
+if "tv_session_val" not in st.session_state:
+    st.session_state["tv_session_val"] = secret_tv_id
 
-with st.sidebar:
-    st.markdown("## ⚙️ Terminal Controls")
-    terminal_view = st.radio(
-        "Select Terminal",
-        [
-            "🇮🇳 NSE Live (NSE API: OI + IV + PCR)",
-            "🥇 MCX Live (TV Session ID: 1s Chain)",
-            "📊 All MCX Watchlist (1s Overview)",
-            "🧮 Delta Calculation (Editable)",
-        ],
-        index=1,
+tv_store = get_tv_store(st.session_state["tv_session_val"])
+
+# =====================================================================
+# TOP NAVIGATION HEADER BAR (Zero Sidebar — Click-to-Open Tabs)
+# =====================================================================
+nav_cols = st.columns([1.4, 0.9, 0.9, 1.05, 1.25, 1.6, 1.0, 0.95])
+
+with nav_cols[0]:
+    st.markdown('<div class="brand-title">📈 MARKET TERMINAL</div>', unsafe_allow_html=True)
+
+TABS = ["NSE Live", "MCX Live", "MCX Watchlist", "Delta Calculation"]
+for idx, tab_name in enumerate(TABS):
+    with nav_cols[idx + 1]:
+        is_active = st.session_state["active_tab"] == tab_name
+        wrapper_cls = "top-nav-active" if is_active else "top-nav-inactive"
+        st.markdown(f'<div class="{wrapper_cls}">', unsafe_allow_html=True)
+        if st.button(tab_name, key=f"top_tab_{tab_name}", width="stretch"):
+            st.session_state["active_tab"] = tab_name
+            st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+
+with nav_cols[5]:
+    dot = "🟢" if tv_store["connected"] else "🟡"
+    st.markdown(
+        f'<div class="status-pill">{dot} TV Session: <b>{tv_store["auth_status"]}</b></div>',
+        unsafe_allow_html=True,
     )
-    strike_cnt = st.select_slider("Strikes Around ATM (±)", options=[3, 5, 7, 10, 12], value=5)
-    auto_stream = st.toggle("Live Auto-Refresh", value=True)
-    default_sec = 5 if "NSE Live" in terminal_view else 1
-    refresh_sec = st.slider("Refresh Interval (sec)", 1, 15, default_sec)
 
-    with st.expander("🔑 TradingView Session ID (MCX)", expanded=not bool(secret_tv_id)):
-        tv_session_input = st.text_input(
-            "TV sessionid cookie",
-            value=secret_tv_id,
+with nav_cols[6]:
+    with st.popover("🔑 Session", width="stretch"):
+        new_tv_id = st.text_input(
+            "TradingView sessionid cookie",
+            value=st.session_state["tv_session_val"],
             type="password",
-            help="Loaded automatically from TV_SESSION_ID in Streamlit Secrets, or paste here for real-time MCX ticks.",
+            help="Auto-loaded from TV_SESSION_ID in Streamlit Secrets, or paste here.",
         )
+        if st.button("Apply Session ID", type="primary", width="stretch"):
+            st.session_state["tv_session_val"] = new_tv_id
+            st.cache_resource.clear()
+            st.rerun()
 
-    if st.button("🔄 REFRESH NOW", width="stretch", type="primary"):
+with nav_cols[7]:
+    if st.button("🔄 REFRESH", width="stretch"):
         st.cache_data.clear()
-        st.cache_resource.clear()
         st.rerun()
 
-# --- VIEW 1: NSE Live ---
-if "NSE Live" in terminal_view:
-    nse_sym = st.selectbox("Symbol", list(NSE_INDICES.keys()), index=0)
-    init_data = fetch_nse_api_chain(nse_sym, "AUTO")
+st.markdown('<div class="nav-divider"></div>', unsafe_allow_html=True)
+
+# =====================================================================
+# SLIM HORIZONTAL CONTROL STRIP (Strikes, Auto-Refresh, Interval)
+# =====================================================================
+active_tab = st.session_state["active_tab"]
+
+ctrl1, ctrl2, ctrl3, ctrl4, ctrl5 = st.columns([1.2, 1.0, 1.0, 1.1, 2.7])
+with ctrl1:
+    strike_cnt = st.selectbox("Strikes Around ATM (±)", [3, 5, 7, 10, 12], index=1)
+with ctrl2:
+    st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+    auto_stream = st.toggle("Auto-Refresh", value=True)
+with ctrl3:
+    default_idx = 2 if active_tab == "NSE Live" else 0
+    refresh_sec = st.selectbox("Interval (sec)", [1, 2, 5, 10, 15], index=default_idx)
+with ctrl4:
+    st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+    state_badge = "🟢 Live Stream" if auto_stream else "⏸️ Paused"
+    st.markdown(f'<div class="status-pill">Status: {state_badge}</div>', unsafe_allow_html=True)
+
+# =====================================================================
+# VIEW 1: NSE LIVE (Full-Width Option Chain + Gold ATM Row)
+# =====================================================================
+if active_tab == "NSE Live":
+    with ctrl5:
+        s_col1, s_col2 = st.columns([1, 1])
+        with s_col1:
+            nse_sym = st.selectbox("Symbol", list(NSE_INDICES.keys()), index=0)
+        init_data = fetch_nse_api_chain(nse_sym, "AUTO")
+        with s_col2:
+            exp_list = init_data["expiries"] if (init_data["ok"] and init_data["expiries"]) else list(NSE_INDICES[nse_sym]["exp_map"].keys())
+            nse_exp = st.selectbox("Expiry", exp_list, index=0)
 
     if init_data["ok"]:
-        nse_exp = st.selectbox("Expiry", init_data["expiries"] or list(NSE_INDICES[nse_sym]["exp_map"].keys()), index=0)
-
         @st.fragment(run_every=refresh_sec if auto_stream else None)
         def render_nse_api_terminal():
             now_str = datetime.datetime.now().strftime("%H:%M:%S")
@@ -487,17 +597,12 @@ if "NSE Live" in terminal_view:
             pcr = round(data["tot_pe"] / data["tot_ce"], 2) if data["tot_ce"] > 0 else 0
             max_pain = calculate_max_pain(data["strikes_map"])
 
-            st.markdown(
-                f'<div class="terminal-banner">🇮🇳 {nse_sym} ({data["active_exp"]}) &nbsp;|&nbsp; DIRECT NSE API FEED &nbsp;|&nbsp; SYNC: {now_str}</div>',
-                unsafe_allow_html=True,
-            )
-
             m1, m2, m3, m4, m5, m6 = st.columns(6)
-            m1.metric("SPOT LTP", f"{spot:,.2f}")
+            m1.metric("SPOT LTP", f"{spot:,.2f}", f"Sync {now_str}")
             m2.metric("ATM STRIKE", f"{atm:,}")
             m3.metric("TOTAL CE OI", f"{data['tot_ce']:,}")
             m4.metric("TOTAL PE OI", f"{data['tot_pe']:,}")
-            m5.metric("PCR", f"{pcr:.2f}")
+            m5.metric("PCR", f"{pcr:.2f}", "Bullish" if pcr >= 1 else "Bearish")
             m6.metric("MAX PAIN", f"{max_pain:,}")
 
             target_strikes = [atm + (i * step) for i in range(-strike_cnt, strike_cnt + 1)] if atm else sorted(data["strikes_map"].keys())[:11]
@@ -506,26 +611,59 @@ if "NSE Live" in terminal_view:
                 item = data["strikes_map"].get(s, {})
                 ce, pe = item.get("CE", {}), item.get("PE", {})
                 rows.append({
-                    "CE OI": ce.get("openInterest", 0), "CE OI CHG": ce.get("changeinOpenInterest", 0),
-                    "CE VOL": ce.get("totalTradedVolume", 0), "CE IV": ce.get("impliedVolatility", 0.0),
-                    "CE CHG": direct_price_change(ce), "CE LTP": ce.get("lastPrice", 0.0),
+                    "CE OI": ce.get("openInterest", 0),
+                    "CE OI CHG": ce.get("changeinOpenInterest", 0),
+                    "CE VOL": ce.get("totalTradedVolume", 0),
+                    "CE IV": ce.get("impliedVolatility", 0.0),
+                    "CE CHG": direct_price_change(ce),
+                    "CE LTP": ce.get("lastPrice", 0.0),
                     "STRIKE": s,
-                    "PE LTP": pe.get("lastPrice", 0.0), "PE CHG": direct_price_change(pe),
-                    "PE IV": pe.get("impliedVolatility", 0.0), "PE VOL": pe.get("totalTradedVolume", 0),
-                    "PE OI CHG": pe.get("changeinOpenInterest", 0), "PE OI": pe.get("openInterest", 0),
+                    "PE LTP": pe.get("lastPrice", 0.0),
+                    "PE CHG": direct_price_change(pe),
+                    "PE IV": pe.get("impliedVolatility", 0.0),
+                    "PE VOL": pe.get("totalTradedVolume", 0),
+                    "PE OI CHG": pe.get("changeinOpenInterest", 0),
+                    "PE OI": pe.get("openInterest", 0),
                 })
+
             df = pd.DataFrame(rows)
-            st.dataframe(df, width="stretch", hide_index=True, height=470)
+
+            def style_nse_chain(row):
+                styles = [""] * len(row)
+                if row["STRIKE"] == atm:
+                    styles = ["background-color: #423618; color: #FDE68A; font-weight: bold"] * len(row)
+                else:
+                    styles[6] = "background-color: #1B2A4A; font-weight: bold; color: #38BDF8"
+                for col_name in ("CE CHG", "PE CHG", "CE OI CHG", "PE OI CHG"):
+                    idx = df.columns.get_loc(col_name)
+                    val = row[col_name]
+                    if isinstance(val, (int, float)):
+                        if val > 0:
+                            styles[idx] += "; color: #4ADE80; font-weight: 600"
+                        elif val < 0:
+                            styles[idx] += "; color: #F87171; font-weight: 600"
+                return styles
+
+            st.dataframe(
+                df.style.apply(style_nse_chain, axis=1).format({
+                    "CE OI": "{:,.0f}", "CE OI CHG": "{:+,.0f}", "CE VOL": "{:,.0f}",
+                    "CE IV": "{:.2f}", "CE CHG": "{:+.2f}", "CE LTP": "{:,.2f}",
+                    "STRIKE": "{:,.0f}",
+                    "PE LTP": "{:,.2f}", "PE CHG": "{:+.2f}", "PE IV": "{:.2f}",
+                    "PE VOL": "{:,.0f}", "PE OI CHG": "{:+,.0f}", "PE OI": "{:,.0f}",
+                }, na_rep="-"),
+                width="stretch",
+                hide_index=True,
+                height=510,
+            )
 
         render_nse_api_terminal()
     else:
-        st.warning(f"NSE API blocked on this cloud server IP (`{init_data['error']}`). Using live TradingView 1s stream for {nse_sym}:")
-        tv_store = get_tv_store(tv_session_input)
+        st.warning(f"NSE API blocked on cloud server IP (`{init_data['error']}`). Streaming {nse_sym} via TradingView 1s feed:")
         cfg = NSE_INDICES[nse_sym]
-        exp_label = st.selectbox("Expiry", list(cfg["exp_map"].keys()), index=0, key=f"tv_fb_exp_{nse_sym}")
-        tv_exp = cfg["exp_map"][exp_label]
+        tv_exp = cfg["exp_map"].get(nse_exp, "261201")
 
-        @st.fragment(run_every=1 if auto_stream else None)
+        @st.fragment(run_every=refresh_sec if auto_stream else None)
         def render_nse_tv_fallback():
             now_str = datetime.datetime.now().strftime("%H:%M:%S")
             ensure_tv_subscriptions(tv_store, [cfg["tv_spot"], cfg["tv_fut"]])
@@ -538,42 +676,61 @@ if "NSE Live" in terminal_view:
             target_strikes = [atm + (i * step) for i in range(-strike_cnt, strike_cnt + 1)] if atm else []
             ensure_tv_subscriptions(tv_store, [f"{cfg['tv_opt']}{tv_exp}{side}{s}" for s in target_strikes for side in ("C", "P")])
 
-            st.markdown(f'<div class="terminal-banner">🇮🇳 {nse_sym} ({exp_label}) &nbsp;|&nbsp; {tv_store["auth_status"]} &nbsp;|&nbsp; SYNC: {now_str}</div>', unsafe_allow_html=True)
             m1, m2, m3 = st.columns(3)
-            m1.metric("SPOT LTP", f"{spot_lp:,.2f}" if spot_lp else "Connecting...")
+            m1.metric("SPOT LTP", f"{spot_lp:,.2f}" if spot_lp else "Connecting...", f"Sync {now_str}")
             m2.metric("FUTURES LTP", f"{fut_lp:,.2f}" if fut_lp else "Connecting...")
             m3.metric("ATM STRIKE", f"{atm:,}" if atm else "-")
             if target_strikes:
-                rows = [{"CE CHG": tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}C{s}", {}).get("ch", 0.0), "CE LTP": tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}C{s}", {}).get("lp", 0.0), "STRIKE": s, "PE LTP": tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}P{s}", {}).get("lp", 0.0), "PE CHG": tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}P{s}", {}).get("ch", 0.0)} for s in target_strikes]
-                st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True, height=460)
+                rows = [
+                    {
+                        "CE VOL": tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}C{s}", {}).get("volume", 0),
+                        "CE CHG": tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}C{s}", {}).get("ch", 0.0),
+                        "CE LTP": tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}C{s}", {}).get("lp", 0.0),
+                        "STRIKE": s,
+                        "PE LTP": tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}P{s}", {}).get("lp", 0.0),
+                        "PE CHG": tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}P{s}", {}).get("ch", 0.0),
+                        "PE VOL": tv_store["quotes"].get(f"{cfg['tv_opt']}{tv_exp}P{s}", {}).get("volume", 0),
+                    }
+                    for s in target_strikes
+                ]
+                df = pd.DataFrame(rows)
+                st.dataframe(
+                    df.style.apply(lambda r: ["background-color: #423618; color: #FDE68A; font-weight: bold"] * len(r) if r["STRIKE"] == atm else [""] * len(r), axis=1).format({
+                        "CE VOL": "{:,.0f}", "CE CHG": "{:+.2f}", "CE LTP": "{:,.2f}", "STRIKE": "{:,.0f}",
+                        "PE LTP": "{:,.2f}", "PE CHG": "{:+.2f}", "PE VOL": "{:,.0f}",
+                    }),
+                    width="stretch",
+                    hide_index=True,
+                    height=500,
+                )
+
         render_nse_tv_fallback()
 
-# --- VIEW 2: MCX Live ---
-elif "MCX Live" in terminal_view:
-    tv_store = get_tv_store(tv_session_input)
-    c1, c2, c3, c4 = st.columns([1.1, 1.3, 1.1, 0.7])
-    with c1:
-        mcx_name = st.selectbox("Symbol (MCX Commodity)", list(MCX_COMMODITIES.keys()), index=0)
-    cfg = MCX_COMMODITIES[mcx_name]
+# =====================================================================
+# VIEW 2: MCX LIVE (1s Commodity Option Chain)
+# =====================================================================
+elif active_tab == "MCX Live":
+    with ctrl5:
+        m_col1, m_col2, m_col3 = st.columns([1.1, 1.3, 0.7])
+        with m_col1:
+            mcx_name = st.selectbox("MCX Commodity", list(MCX_COMMODITIES.keys()), index=0)
+        cfg = MCX_COMMODITIES[mcx_name]
+        q_fut_hint = tv_store["quotes"].get(cfg["fut"], {}).get("lp") or 0
+        disc_prefixes, disc_step, raw_matches = discover_tv_mcx_prefixes(cfg["root"], float(q_fut_hint))
+        if not disc_prefixes:
+            disc_prefixes = {cfg["fallback_prefix"]: cfg["fallback_prefix"]}
+        with m_col2:
+            sel_prefix = st.selectbox(
+                "Option Contract",
+                list(disc_prefixes.keys()),
+                format_func=lambda k: disc_prefixes[k],
+                index=0,
+                key=f"mcx_pref_dd_{mcx_name}",
+            )
+        with m_col3:
+            step_val = st.number_input("Step", min_value=1, value=int(disc_step or cfg["step"]), step=50, key=f"mcx_step_{mcx_name}")
 
-    q_fut_hint = tv_store["quotes"].get(cfg["fut"], {}).get("lp") or 0
-    disc_prefixes, disc_step, raw_matches = discover_tv_mcx_prefixes(cfg["root"], float(q_fut_hint))
-    if not disc_prefixes:
-        disc_prefixes = {cfg["fallback_prefix"]: f"{cfg['fallback_prefix']} (Default)"}
-
-    with c2:
-        sel_prefix = st.selectbox(
-            "Discovered Option Contract",
-            list(disc_prefixes.keys()),
-            format_func=lambda k: disc_prefixes[k],
-            index=0,
-            key=f"mcx_pref_dd_{mcx_name}",
-        )
-    with c3:
-        opt_prefix = st.text_input("Option Ticker Prefix (Editable)", value=sel_prefix, key=f"mcx_pref_txt_{mcx_name}_{sel_prefix}")
-    with c4:
-        default_step = disc_step or cfg["step"]
-        step_val = st.number_input("Strike Step", min_value=1, value=int(default_step), step=50, key=f"mcx_step_{mcx_name}")
+    opt_prefix = st.text_input("Active Option Ticker Prefix (Editable Override)", value=sel_prefix, key=f"mcx_pref_txt_{mcx_name}_{sel_prefix}")
 
     @st.fragment(run_every=refresh_sec if auto_stream else None)
     def render_mcx_chain():
@@ -588,24 +745,14 @@ elif "MCX Live" in terminal_view:
         opt_tickers = [f"{opt_prefix}{side}{s}" for s in target_strikes for side in ("C", "P")]
         ensure_tv_subscriptions(tv_store, opt_tickers)
 
-        ws_state = "🟢 Connected" if tv_store["connected"] else "🟡 Connecting..."
-        st.markdown(
-            f'<div class="terminal-banner">🥇 {mcx_name} ({opt_prefix}) &nbsp;|&nbsp; {tv_store["auth_status"]} ({ws_state}) &nbsp;|&nbsp; SYNC: {now_str}</div>',
-            unsafe_allow_html=True,
-        )
-
         if raw_matches:
-            st.caption(f"TradingView Search Matches: `{', '.join(raw_matches[:4])}`")
-
-        invalid_sample = [t for t in opt_tickers if t in tv_store["invalid"]]
-        if invalid_sample and len(invalid_sample) == len(opt_tickers):
-            st.warning(f"TradingView rejected `{invalid_sample[0]}`. Paste the exact option ticker prefix from TradingView (e.g., `MCX:GOLDG2027` or `MCX:GOLD270125`) into **Option Ticker Prefix** above.")
+            st.caption(f"Discovered TradingView Option Symbols: `{', '.join(raw_matches[:4])}`")
 
         m1, m2, m3, m4 = st.columns(4)
         m1.metric(
             "FUTURES LTP",
-            f"{fut_lp:,.2f}" if fut_lp else "Waiting for tick...",
-            f"{q_fut.get('ch', 0):+.2f} ({q_fut.get('chp', 0):+.2f}%)" if q_fut.get("ch") is not None else None,
+            f"{fut_lp:,.2f}" if fut_lp else "Connecting...",
+            f"{q_fut.get('ch', 0):+.2f} ({q_fut.get('chp', 0):+.2f}%) • {now_str}" if q_fut.get("ch") is not None else now_str,
         )
         m2.metric("ATM STRIKE", f"{atm:,}" if atm else "-")
         m3.metric("DAY HIGH / LOW", f"{q_fut.get('high_price', 0):,.2f} / {q_fut.get('low_price', 0):,.2f}")
@@ -617,13 +764,17 @@ elif "MCX Live" in terminal_view:
                 ce = tv_store["quotes"].get(f"{opt_prefix}C{s}", {})
                 pe = tv_store["quotes"].get(f"{opt_prefix}P{s}", {})
                 rows.append({
-                    "CE HIGH": ce.get("high_price", 0.0), "CE LOW": ce.get("low_price", 0.0),
-                    "CE VOL": ce.get("volume", 0), "CE CHG": ce.get("ch", 0.0),
+                    "CE HIGH": ce.get("high_price", 0.0),
+                    "CE LOW": ce.get("low_price", 0.0),
+                    "CE VOL": ce.get("volume", 0),
+                    "CE CHG": ce.get("ch", 0.0),
                     "CE LTP": ce.get("lp") or ce.get("prev_close_price") or 0.0,
                     "STRIKE": s,
                     "PE LTP": pe.get("lp") or pe.get("prev_close_price") or 0.0,
                     "PE CHG": pe.get("ch", 0.0),
-                    "PE VOL": pe.get("volume", 0), "PE LOW": pe.get("low_price", 0.0), "PE HIGH": pe.get("high_price", 0.0),
+                    "PE VOL": pe.get("volume", 0),
+                    "PE LOW": pe.get("low_price", 0.0),
+                    "PE HIGH": pe.get("high_price", 0.0),
                 })
             df = pd.DataFrame(rows)
 
@@ -632,7 +783,7 @@ elif "MCX Live" in terminal_view:
                 if row["STRIKE"] == atm:
                     styles = ["background-color: #423618; color: #FDE68A; font-weight: bold"] * len(row)
                 else:
-                    styles[5] = "background-color: #1E293B; font-weight: bold; color: #38BDF8"
+                    styles[5] = "background-color: #1B2A4A; font-weight: bold; color: #38BDF8"
                 for col_name in ("CE CHG", "PE CHG"):
                     idx = df.columns.get_loc(col_name)
                     val = row[col_name]
@@ -652,25 +803,23 @@ elif "MCX Live" in terminal_view:
                 }, na_rep="-"),
                 width="stretch",
                 hide_index=True,
-                height=460,
+                height=500,
             )
 
     render_mcx_chain()
 
-# --- VIEW 3: All 6 MCX Commodities Live Watchlist ---
-elif "All MCX Watchlist" in terminal_view:
-    tv_store = get_tv_store(tv_session_input)
+# =====================================================================
+# VIEW 3: MCX WATCHLIST (All 6 Commodities Live Overview)
+# =====================================================================
+elif active_tab == "MCX Watchlist":
+    with ctrl5:
+        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        st.markdown('<div class="status-pill">📊 Live MCX Futures Overview (GOLD, GOLDM, SILVER, SILVERM, CRUDEOIL, NATURALGAS)</div>', unsafe_allow_html=True)
 
     @st.fragment(run_every=refresh_sec if auto_stream else None)
     def render_mcx_watchlist():
         now_str = datetime.datetime.now().strftime("%H:%M:%S")
         ensure_tv_subscriptions(tv_store, [cfg["fut"] for cfg in MCX_COMMODITIES.values()])
-
-        ws_state = "🟢 Connected" if tv_store["connected"] else "🟡 Connecting..."
-        st.markdown(
-            f'<div class="terminal-banner">📊 ALL MCX COMMODITIES WATCHLIST &nbsp;|&nbsp; {tv_store["auth_status"]} ({ws_state}) &nbsp;|&nbsp; SYNC: {now_str}</div>',
-            unsafe_allow_html=True,
-        )
 
         watch_rows = []
         for label, cfg in MCX_COMMODITIES.items():
@@ -679,55 +828,74 @@ elif "All MCX Watchlist" in terminal_view:
             step = cfg["step"]
             atm = int(round(float(lp) / step) * step) if lp else 0
             watch_rows.append({
-                "COMMODITY": label, "TICKER": cfg["fut"], "LTP": lp,
-                "CHG": q.get("ch", 0.0), "CHG %": q.get("chp", 0.0), "ATM STRIKE": atm,
-                "OPEN": q.get("open_price", 0.0), "HIGH": q.get("high_price", 0.0),
-                "LOW": q.get("low_price", 0.0), "PREV CLOSE": q.get("prev_close_price", 0.0),
+                "COMMODITY": label,
+                "TICKER": cfg["fut"],
+                "LTP": lp,
+                "CHG": q.get("ch", 0.0),
+                "CHG %": q.get("chp", 0.0),
+                "ATM STRIKE": atm,
+                "OPEN": q.get("open_price", 0.0),
+                "HIGH": q.get("high_price", 0.0),
+                "LOW": q.get("low_price", 0.0),
+                "PREV CLOSE": q.get("prev_close_price", 0.0),
                 "VOLUME": q.get("volume", 0),
+                "SYNC": now_str,
             })
 
         wdf = pd.DataFrame(watch_rows)
+
+        def style_watch(row):
+            styles = [""] * len(row)
+            for col_name in ("CHG", "CHG %"):
+                idx = wdf.columns.get_loc(col_name)
+                val = row[col_name]
+                if isinstance(val, (int, float)):
+                    if val > 0:
+                        styles[idx] = "color: #4ADE80; font-weight: bold"
+                    elif val < 0:
+                        styles[idx] = "color: #F87171; font-weight: bold"
+            return styles
+
         st.dataframe(
-            wdf.style.format({
+            wdf.style.apply(style_watch, axis=1).format({
                 "LTP": "{:,.2f}", "CHG": "{:+.2f}", "CHG %": "{:+.2f}%",
                 "ATM STRIKE": "{:,.0f}", "OPEN": "{:,.2f}", "HIGH": "{:,.2f}",
                 "LOW": "{:,.2f}", "PREV CLOSE": "{:,.2f}", "VOLUME": "{:,.0f}",
             }, na_rep="-"),
             width="stretch",
             hide_index=True,
-            height=300,
+            height=330,
         )
 
     render_mcx_watchlist()
 
-# --- VIEW 4: Excel-Style Delta Calculation Tab (Symbol & Expiry Dropdowns + Editable Sheet) ---
+# =====================================================================
+# VIEW 4: DELTA CALCULATION (Editable CE & PE Ladders + Live LTP Fetch)
+# =====================================================================
 else:
-    tv_store = get_tv_store(tv_session_input)
-    st.markdown(
-        '<div class="terminal-banner">🧮 DELTA CALCULATION SHEET (SYMBOL & EXPIRY DROPDOWNS + EDITABLE QTY & LIVE LTP)</div>',
-        unsafe_allow_html=True,
-    )
+    with ctrl5:
+        d_col1, d_col2, d_col3 = st.columns([1.0, 1.3, 0.7])
+        with d_col1:
+            delta_sym = st.selectbox("Symbol", list(DELTA_INSTRUMENTS.keys()), index=0, key="delta_sym_dd")
+        inst_cfg = DELTA_INSTRUMENTS[delta_sym]
 
-    h1, h2, h3, h4 = st.columns([1.1, 1.3, 0.9, 1.3])
-    with h1:
-        delta_sym = st.selectbox("SYMBOL", list(DELTA_INSTRUMENTS.keys()), index=0, key="delta_sym_dd")
-    inst_cfg = DELTA_INSTRUMENTS[delta_sym]
+        nse_live_data = fetch_nse_api_chain(inst_cfg["sym"], "AUTO") if inst_cfg["source"] == "NSE" else {"ok": False}
+        if inst_cfg["source"] == "NSE" and nse_live_data.get("ok") and nse_live_data.get("expiries"):
+            exp_options = nse_live_data["expiries"]
+            disc_step = None
+        elif inst_cfg["source"] == "MCX":
+            q_hint = tv_store["quotes"].get(inst_cfg["tv_ref"], {}).get("lp") or 0
+            disc_prefixes, disc_step, _ = discover_tv_mcx_prefixes(inst_cfg["root"], float(q_hint))
+            exp_options = list(disc_prefixes.keys()) if disc_prefixes else list(inst_cfg["exp_map"].keys())
+            inst_cfg["exp_map"].update(disc_prefixes)
+        else:
+            exp_options = list(inst_cfg["exp_map"].keys())
+            disc_step = None
 
-    nse_live_data = fetch_nse_api_chain(inst_cfg["sym"], "AUTO") if inst_cfg["source"] == "NSE" else {"ok": False}
-    if inst_cfg["source"] == "NSE" and nse_live_data.get("ok") and nse_live_data.get("expiries"):
-        exp_options = nse_live_data["expiries"]
-        disc_step = None
-    elif inst_cfg["source"] == "MCX":
-        q_hint = tv_store["quotes"].get(inst_cfg["tv_ref"], {}).get("lp") or 0
-        disc_prefixes, disc_step, _ = discover_tv_mcx_prefixes(inst_cfg["root"], float(q_hint))
-        exp_options = list(disc_prefixes.keys()) if disc_prefixes else list(inst_cfg["exp_map"].keys())
-        inst_cfg["exp_map"].update(disc_prefixes)
-    else:
-        exp_options = list(inst_cfg["exp_map"].keys())
-        disc_step = None
-
-    with h2:
-        delta_exp_label = st.selectbox("EXPIRY / CONTRACT", exp_options, index=0, key=f"delta_exp_dd_{delta_sym}")
+        with d_col2:
+            delta_exp_label = st.selectbox("Expiry / Contract", exp_options, index=0, key=f"delta_exp_dd_{delta_sym}")
+        with d_col3:
+            lot_size = st.number_input("Lot Size", min_value=1, value=int(inst_cfg["lot"]), step=1, key=f"delta_lot_{delta_sym}")
 
     if inst_cfg["source"] == "MCX":
         active_mcx_prefix = delta_exp_label if delta_exp_label.startswith("MCX:") else inst_cfg["tv_opt"]
@@ -735,12 +903,6 @@ else:
     else:
         active_mcx_prefix = ""
         tv_exp_code = inst_cfg["exp_map"].get(delta_exp_label) or nse_date_to_yymmdd(delta_exp_label)
-
-    with h3:
-        lot_size = st.number_input("LOT SIZE", min_value=1, value=int(inst_cfg["lot"]), step=1, key=f"delta_lot_{delta_sym}")
-    with h4:
-        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-        refresh_prices_btn = st.button("⚡ Fetch Live LTP from Main Tab", width="stretch", type="primary")
 
     def lookup_live_option_prices(strikes_list, side_type):
         prices_out = {}
@@ -767,8 +929,13 @@ else:
         return prices_out
 
     state_key = f"delta_sheet_{delta_sym}_{delta_exp_label}"
-    rebuild_clicked = st.button("🔄 Rebuild 11-Strike Ladder Around Live ATM")
     active_step = disc_step or inst_cfg["step"]
+
+    b1, b2, _ = st.columns([1.2, 1.4, 2.4])
+    with b1:
+        refresh_prices_btn = st.button("⚡ Fetch Live LTP from Main Tab", width="stretch", type="primary")
+    with b2:
+        rebuild_clicked = st.button("🔄 Rebuild Ladder Around Live ATM", width="stretch")
 
     if state_key not in st.session_state or rebuild_clicked:
         ref_spot = 0.0
@@ -780,7 +947,7 @@ else:
             ref_spot = float(q_ref.get("lp") or q_ref.get("prev_close_price") or (25750 if "NIFTY" in delta_sym else 125500))
 
         atm_base = int(round(ref_spot / active_step) * active_step)
-        ce_strikes = [atm_base + (i * active_step) for i in range(-5, 6)]
+        ce_strikes = [atm_base + (i * active_step) for i in range(-strike_cnt, strike_cnt + 1)]
         pe_strikes = list(reversed(ce_strikes))
 
         ce_live = lookup_live_option_prices(ce_strikes, "CE")
