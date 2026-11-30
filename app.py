@@ -44,7 +44,7 @@ def check_password():
 if not check_password():
     st.stop()
 
-# --- Precision-Aligned Top-Bar & Compact Card CSS ---
+# --- Precision-Aligned Top-Bar, Row B/S Buttons & Compact Card CSS ---
 st.markdown(
     """
     <style>
@@ -55,7 +55,7 @@ st.markdown(
         display: none !important;
     }
 
-    /* Main dark background & compact padding (extra bottom clearance for Cloud badge) */
+    /* Main dark background & compact padding */
     .stApp {
         background-color: #0E1726;
         color: #E2E8F0;
@@ -75,9 +75,9 @@ st.markdown(
 
     /* Top Header Brand Title */
     .brand-title {
-        font-size: 1.08rem;
+        font-size: 1.05rem;
         font-weight: 800;
-        letter-spacing: 0.6px;
+        letter-spacing: 0.5px;
         color: #F8FAFC;
         height: 40px;
         display: flex;
@@ -85,7 +85,7 @@ st.markdown(
         white-space: nowrap;
     }
 
-    /* Flat Borderless Top Navigation Tabs via key-targeted selectors */
+    /* Flat Borderless Top Navigation Tabs */
     div[class*="st-key-top_tab_"] button {
         background: transparent !important;
         border: none !important;
@@ -93,10 +93,10 @@ st.markdown(
         border-radius: 0px !important;
         color: #94A3B8 !important;
         font-weight: 600 !important;
-        font-size: 0.95rem !important;
+        font-size: 0.92rem !important;
         height: 40px !important;
         min-height: 40px !important;
-        padding: 0 6px !important;
+        padding: 0 4px !important;
         box-shadow: none !important;
         transition: color 0.15s ease, border-color 0.15s ease;
     }
@@ -123,18 +123,18 @@ st.markdown(
         background-color: #162238 !important;
         border: 1px solid #2D4263 !important;
         color: #E2E8F0 !important;
-        font-size: 0.85rem !important;
+        font-size: 0.84rem !important;
         font-weight: 600 !important;
     }
 
-    /* Uniform 40px status pill matching button/select heights */
+    /* Uniform 40px status pill */
     .status-pill {
         background-color: #162238;
         border: 1px solid #2D4263;
         border-radius: 8px;
         height: 40px;
-        padding: 0 12px;
-        font-size: 0.84rem;
+        padding: 0 10px;
+        font-size: 0.82rem;
         color: #CBD5E1;
         display: flex;
         align-items: center;
@@ -145,7 +145,7 @@ st.markdown(
 
     /* Micro-label above non-selectbox controls */
     .ctrl-micro-label {
-        font-size: 0.82rem;
+        font-size: 0.80rem;
         font-weight: 500;
         color: #94A3B8;
         margin-bottom: 4px;
@@ -156,6 +156,83 @@ st.markdown(
         border-bottom: 1px solid #1E293B;
         margin-top: 8px;
         margin-bottom: 12px;
+    }
+
+    /* Compact Row B (Buy) & S (Sell) Buttons */
+    div[class*="st-key-btn_buy_"] button {
+        background-color: #16A34A !important;
+        border: 1px solid #22C55E !important;
+        color: #FFFFFF !important;
+        font-weight: 800 !important;
+        font-size: 0.78rem !important;
+        height: 30px !important;
+        min-height: 30px !important;
+        padding: 0 4px !important;
+        border-radius: 5px !important;
+    }
+    div[class*="st-key-btn_buy_"] button:hover {
+        background-color: #15803D !important;
+    }
+    div[class*="st-key-btn_sell_"] button {
+        background-color: #DC2626 !important;
+        border: 1px solid #EF4444 !important;
+        color: #FFFFFF !important;
+        font-weight: 800 !important;
+        font-size: 0.78rem !important;
+        height: 30px !important;
+        min-height: 30px !important;
+        padding: 0 4px !important;
+        border-radius: 5px !important;
+    }
+    div[class*="st-key-btn_sell_"] button:hover {
+        background-color: #B91C1C !important;
+    }
+
+    /* Strike Cell Pill inside Combined Ladder */
+    .ladder-strike-cell {
+        background-color: #1B2A4A;
+        border: 1px solid #2D4263;
+        border-radius: 5px;
+        height: 30px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 800;
+        font-size: 0.85rem;
+        color: #38BDF8;
+    }
+    .ladder-strike-atm {
+        background-color: #423618;
+        border: 1px solid #F59E0B;
+        border-radius: 5px;
+        height: 30px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 800;
+        font-size: 0.85rem;
+        color: #FDE68A;
+    }
+    .ladder-val-cell {
+        background-color: #131D31;
+        border-radius: 5px;
+        height: 30px;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        padding: 0 8px;
+        font-size: 0.83rem;
+        color: #E2E8F0;
+        font-variant-numeric: tabular-nums;
+    }
+    .ladder-hdr {
+        font-size: 0.74rem;
+        font-weight: 700;
+        color: #94A3B8;
+        text-align: center;
+        padding-bottom: 4px;
+        border-bottom: 1px solid #1E293B;
+        margin-bottom: 4px;
     }
 
     /* Equal-Height Metric Cards */
@@ -235,6 +312,30 @@ st.markdown(
         background-color: #321218;
         border: 1.5px solid #EF4444;
         color: #F87171;
+    }
+
+    /* Order Ticket Modal Top Split Cards */
+    .ticket-sell-card {
+        background: linear-gradient(180deg, #3F151D 0%, #2B1016 100%);
+        border: 2px solid #EF4444;
+        border-radius: 8px;
+        padding: 10px 14px;
+        text-align: left;
+    }
+    .ticket-buy-card {
+        background: linear-gradient(180deg, #132F54 0%, #0F2340 100%);
+        border: 2px solid #3B82F6;
+        border-radius: 8px;
+        padding: 10px 14px;
+        text-align: right;
+    }
+    .ticket-info-box {
+        background-color: #162238;
+        border: 1px solid #2D4263;
+        border-radius: 8px;
+        padding: 10px 14px;
+        margin: 8px 0;
+        font-size: 0.86rem;
     }
     </style>
     """,
@@ -561,24 +662,37 @@ def calculate_max_pain(strikes_map):
             min_loss, best_strike = loss, exp_price
     return best_strike
 
-# --- Auto-Lock & Weighted Average Entry Price Transition Engine ---
-def compute_updated_avg_entry(prev_qty: int, prev_entry: float, new_qty: int, edited_entry: float, live_ltp: float) -> float:
-    """
-    1. If user manually edited the Entry Price cell (edited_entry != prev_entry) while keeping Qty != 0, honor manual override.
-    2. If Qty changed from 0 -> non-zero (initial creation), lock Entry Price to current live_ltp.
-    3. If Qty returned to 0 (full exit), reset Entry Price to 0.0.
-    4. If direction flipped (+ to - or - to +), lock Entry Price to current live_ltp for the new direction.
-    5. If scaling in (|new_qty| > |prev_qty| in same direction):
-         New Avg = ((|prev_qty| * prev_entry) + (added_lots * live_ltp)) / |new_qty|
-    6. If partially exiting (0 < |new_qty| < |prev_qty| in same direction):
-         Effective Avg = ((|prev_qty| * prev_entry) - (exited_lots * live_ltp)) / |new_qty|
-    """
+# --- Auto-Lock, Weighted Average Entry & Orderbook Logging Engine ---
+def classify_order_transition(prev_qty: int, new_qty: int):
+    """Returns (action_side, delta_lots, order_tag) for a quantity transition."""
+    prev_q = int(prev_qty)
+    new_q = int(new_qty)
+    diff = new_q - prev_q
+    if diff == 0:
+        return None, 0, ""
+
+    side = "BUY" if diff > 0 else "SELL"
+    lots = abs(diff)
+
+    if prev_q == 0:
+        tag = "NEW ENTRY"
+    elif new_q == 0:
+        tag = "FULL EXIT"
+    elif (prev_q > 0 and new_q < 0) or (prev_q < 0 and new_q > 0):
+        tag = "FLIP"
+    elif abs(new_q) > abs(prev_q):
+        tag = "SCALE-IN"
+    else:
+        tag = "PARTIAL EXIT"
+    return side, lots, tag
+
+def compute_updated_avg_entry(prev_qty: int, prev_entry: float, new_qty: int, edited_entry: float, exec_price: float) -> float:
     prev_q = int(prev_qty)
     new_q = int(new_qty)
     p_ent = float(prev_entry or 0.0)
     e_ent = float(edited_entry or 0.0)
-    ltp = float(live_ltp or 0.0)
-    ref_px = ltp if ltp > 0 else (e_ent if e_ent > 0 else p_ent)
+    px = float(exec_price or 0.0)
+    ref_px = px if px > 0 else (e_ent if e_ent > 0 else p_ent)
 
     if new_q == 0:
         return 0.0
@@ -614,11 +728,58 @@ def compute_updated_avg_entry(prev_qty: int, prev_entry: float, new_qty: int, ed
     eff_avg_px = ((old_abs * base_ent) - (exited_lots * ref_px)) / new_abs
     return round(eff_avg_px, 2)
 
+def record_orderbook_entry(
+    symbol: str,
+    expiry: str,
+    strike: int,
+    opt_type: str,
+    action: str,
+    order_type: str,
+    lots: int,
+    lot_size: int,
+    price: float,
+    tag: str,
+    sl_price: float = 0.0,
+    tp_price: float = 0.0,
+):
+    if lots <= 0:
+        return
+    sl_tp_parts = []
+    if sl_price > 0:
+        sl_tp_parts.append(f"SL:{sl_price:.2f}")
+    if tp_price > 0:
+        sl_tp_parts.append(f"TP:{tp_price:.2f}")
+    sl_tp_str = " | ".join(sl_tp_parts) if sl_tp_parts else "-"
+
+    entry = {
+        "Order ID": f"ORD-{len(st.session_state['orderbook']) + 1001}",
+        "Time": datetime.datetime.now().strftime("%H:%M:%S"),
+        "Symbol": symbol,
+        "Expiry": expiry,
+        "Strike": int(strike),
+        "Type": opt_type,
+        "Action": action,
+        "Order Type": order_type,
+        "Lots": int(lots),
+        "Lot Size": int(lot_size),
+        "Total Qty": int(lots) * int(lot_size),
+        "Price": round(float(price), 2),
+        "Value (₹)": round(float(price) * int(lots) * int(lot_size), 2),
+        "SL / TP": sl_tp_str,
+        "Tag": tag,
+        "Status": "EXECUTED",
+    }
+    st.session_state["orderbook"].insert(0, entry)
+
 # --- Session State Init ---
 if "active_tab" not in st.session_state:
     st.session_state["active_tab"] = "NSE Live"
 if "delta_presets" not in st.session_state:
     st.session_state["delta_presets"] = {}
+if "orderbook" not in st.session_state:
+    st.session_state["orderbook"] = []
+if "order_ticket" not in st.session_state:
+    st.session_state["order_ticket"] = None
 
 secret_tv_id = ""
 try:
@@ -631,31 +792,153 @@ if "tv_session_val" not in st.session_state:
 tv_store = get_tv_store(st.session_state["tv_session_val"])
 
 # =====================================================================
-# ROW 1: UNIFORM TOP NAVIGATION BAR (All Items 40px High, Baseline-Aligned)
+# TRADINGVIEW-STYLE ORDER TICKET MODAL (@st.dialog)
 # =====================================================================
-nav_cols = st.columns([1.45, 0.85, 0.85, 1.05, 1.25, 0.4, 1.65, 0.95, 0.95], vertical_alignment="center")
+@st.dialog("Place Order", width="small")
+def show_order_ticket_modal():
+    tkt = st.session_state.get("order_ticket")
+    if not tkt:
+        return
+
+    sym = tkt["symbol"]
+    exp = tkt["expiry"]
+    strike = int(tkt["strike"])
+    opt_type = tkt["opt_type"]  # "CE" or "PE"
+    live_ltp = float(tkt["ltp"])
+    lot_sz = int(tkt["lot_size"])
+    state_key = tkt["state_key"]
+    cur_signed_qty = int(tkt["cur_qty"])
+    cur_entry = float(tkt["cur_entry"])
+
+    st.markdown(f"### {sym} {strike:,} {opt_type} &nbsp;·&nbsp; `{exp}`")
+
+    # Side-by-side Sell / Buy cards like TradingView ticket
+    if "tkt_side" not in st.session_state:
+        st.session_state["tkt_side"] = tkt["side"]
+
+    sc1, sc2 = st.columns(2)
+    with sc1:
+        st.markdown(
+            f'<div class="ticket-sell-card"><div style="color:#F87171;font-weight:700;font-size:0.82rem;">Sell (Short / Exit)</div>'
+            f'<div style="color:#FFFFFF;font-weight:800;font-size:1.25rem;">{live_ltp:,.2f}</div></div>',
+            unsafe_allow_html=True,
+        )
+        if st.button("Select Sell", key="tkt_pick_sell", width="stretch"):
+            st.session_state["tkt_side"] = "SELL"
+            st.rerun()
+    with sc2:
+        st.markdown(
+            f'<div class="ticket-buy-card"><div style="color:#60A5FA;font-weight:700;font-size:0.82rem;">Buy (Long / Cover)</div>'
+            f'<div style="color:#FFFFFF;font-weight:800;font-size:1.25rem;">{live_ltp:,.2f}</div></div>',
+            unsafe_allow_html=True,
+        )
+        if st.button("Select Buy", key="tkt_pick_buy", width="stretch"):
+            st.session_state["tkt_side"] = "BUY"
+            st.rerun()
+
+    chosen_side = st.session_state["tkt_side"]
+    order_type = st.radio("Order Type", ["Market", "Limit", "Stop"], horizontal=True, key="tkt_otype")
+
+    c_lots, c_px = st.columns(2)
+    with c_lots:
+        order_lots = st.number_input("Lots", min_value=1, value=1, step=1, key="tkt_lots")
+    with c_px:
+        if order_type == "Market":
+            exec_px = st.number_input("Market LTP", value=max(live_ltp, 0.05), disabled=True, format="%.2f", key="tkt_mkt_px")
+        else:
+            exec_px = st.number_input(f"{order_type} Price", min_value=0.05, value=max(live_ltp, 0.05), step=0.05, format="%.2f", key="tkt_lmt_px")
+
+    # Preview resulting position & tag
+    delta_signed = int(order_lots) if chosen_side == "BUY" else -int(order_lots)
+    new_signed_qty = cur_signed_qty + delta_signed
+    _, _, preview_tag = classify_order_transition(cur_signed_qty, new_signed_qty)
+    preview_avg = compute_updated_avg_entry(cur_signed_qty, cur_entry, new_signed_qty, cur_entry, exec_px)
+    trade_val = float(exec_px) * int(order_lots) * lot_sz
+
+    st.markdown(
+        f"""
+        <div class="ticket-info-box">
+            <div style="display:flex;justify-content:space-between;"><span>Trade Value:</span><b>₹{trade_val:,.2f}</b></div>
+            <div style="display:flex;justify-content:space-between;"><span>Total Qty ({order_lots} × {lot_sz}):</span><b>{order_lots * lot_sz:,}</b></div>
+            <div style="display:flex;justify-content:space-between;"><span>Current → New Position:</span><b>{cur_signed_qty:+d} Lots → {new_signed_qty:+d} Lots ({preview_tag})</b></div>
+            <div style="display:flex;justify-content:space-between;"><span>Resulting Avg Entry:</span><b>₹{preview_avg:,.2f}</b></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # Optional Exits (Take Profit & Stop Loss toggles)
+    with st.expander("Exits (Take Profit / Stop Loss)", expanded=False):
+        tp_on = st.toggle("Take profit price", value=False, key="tkt_tp_on")
+        tp_val = st.number_input("TP Price", min_value=0.05, value=round(max(live_ltp * 1.2, 0.10), 2), step=0.5, disabled=not tp_on, key="tkt_tp_val") if tp_on else 0.0
+        sl_on = st.toggle("Stop loss price", value=False, key="tkt_sl_on")
+        sl_val = st.number_input("SL Price", min_value=0.05, value=round(max(live_ltp * 0.8, 0.05), 2), step=0.5, disabled=not sl_on, key="tkt_sl_val") if sl_on else 0.0
+
+    btn_label = f"{chosen_side} {order_lots} {sym} {strike:,} {opt_type} {order_type.upper()}"
+    btn_type = "primary" if chosen_side == "BUY" else "secondary"
+
+    if st.button(btn_label, type=btn_type, width="stretch", key="tkt_submit_btn"):
+        df_target = st.session_state[state_key].copy()
+        qty_col = "CE Qty" if opt_type == "CE" else "PE Qty"
+        ent_col = "CE Entry" if opt_type == "CE" else "PE Entry"
+        ltp_col = "CE LTP" if opt_type == "CE" else "PE LTP"
+
+        for idx, r in df_target.iterrows():
+            if pd.notna(r["STRIKE"]) and int(round(float(r["STRIKE"]))) == strike:
+                df_target.at[idx, qty_col] = int(new_signed_qty)
+                df_target.at[idx, ent_col] = float(preview_avg)
+                if exec_px > 0:
+                    df_target.at[idx, ltp_col] = float(exec_px)
+                break
+
+        st.session_state[state_key] = df_target
+        record_orderbook_entry(
+            symbol=sym,
+            expiry=exp,
+            strike=strike,
+            opt_type=opt_type,
+            action=chosen_side,
+            order_type=order_type.upper(),
+            lots=int(order_lots),
+            lot_size=lot_sz,
+            price=float(exec_px),
+            tag=preview_tag or "ORDER",
+            sl_price=float(sl_val),
+            tp_price=float(tp_val),
+        )
+        st.session_state["order_ticket"] = None
+        if "tkt_side" in st.session_state:
+            del st.session_state["tkt_side"]
+        st.toast(f"{chosen_side} {order_lots} Lots {sym} {strike} {opt_type} @ {exec_px:.2f} logged to Orderbook!", icon="✅")
+        st.rerun()
+
+# =====================================================================
+# ROW 1: UNIFORM TOP NAVIGATION BAR (5 Clickable Tabs + Zero Sidebar)
+# =====================================================================
+nav_cols = st.columns([1.35, 0.78, 0.78, 0.98, 1.15, 0.85, 0.25, 1.55, 0.9, 0.9], vertical_alignment="center")
 
 with nav_cols[0]:
     st.markdown('<div class="brand-title">📈 MARKET TERMINAL</div>', unsafe_allow_html=True)
 
-TABS = ["NSE Live", "MCX Live", "MCX Watchlist", "Delta Calculation"]
+TABS = ["NSE Live", "MCX Live", "MCX Watchlist", "Delta Calculation", "Orderbook"]
 for idx, tab_name in enumerate(TABS):
     with nav_cols[idx + 1]:
         is_active = st.session_state["active_tab"] == tab_name
         if is_active:
             st.markdown('<div class="active-tab-marker"></div>', unsafe_allow_html=True)
-        if st.button(tab_name, key=f"top_tab_{tab_name}", width="stretch"):
+        label_txt = f"Orderbook ({len(st.session_state['orderbook'])})" if (tab_name == "Orderbook" and st.session_state["orderbook"]) else tab_name
+        if st.button(label_txt, key=f"top_tab_{tab_name}", width="stretch"):
             st.session_state["active_tab"] = tab_name
             st.rerun()
 
-with nav_cols[6]:
+with nav_cols[7]:
     dot = "🟢" if tv_store["connected"] else "🟡"
     st.markdown(
         f'<div class="status-pill">{dot} TV Session: <b>{tv_store["auth_status"]}</b></div>',
         unsafe_allow_html=True,
     )
 
-with nav_cols[7]:
+with nav_cols[8]:
     with st.popover("🔑 Session", width="stretch"):
         new_tv_id = st.text_input(
             "TradingView sessionid cookie",
@@ -668,7 +951,7 @@ with nav_cols[7]:
             st.cache_resource.clear()
             st.rerun()
 
-with nav_cols[8]:
+with nav_cols[9]:
     if st.button("🔄 REFRESH", key="hdr_refresh", width="stretch"):
         st.cache_data.clear()
         st.rerun()
@@ -699,7 +982,7 @@ with ctrl4:
     st.markdown(f'<div class="status-pill">{state_badge}</div>', unsafe_allow_html=True)
 
 # =====================================================================
-# VIEW 1: NSE LIVE (Full-Width Option Chain + Equal-Height Metric Cards)
+# VIEW 1: NSE LIVE
 # =====================================================================
 if active_tab == "NSE Live":
     with ctrl5:
@@ -836,7 +1119,7 @@ if active_tab == "NSE Live":
         render_nse_tv_fallback()
 
 # =====================================================================
-# VIEW 2: MCX LIVE (1s Commodity Option Chain)
+# VIEW 2: MCX LIVE
 # =====================================================================
 elif active_tab == "MCX Live":
     with ctrl5:
@@ -938,7 +1221,7 @@ elif active_tab == "MCX Live":
     render_mcx_chain()
 
 # =====================================================================
-# VIEW 3: MCX WATCHLIST (All 6 Commodities Live Overview)
+# VIEW 3: MCX WATCHLIST
 # =====================================================================
 elif active_tab == "MCX Watchlist":
     with ctrl5:
@@ -999,9 +1282,9 @@ elif active_tab == "MCX Watchlist":
     render_mcx_watchlist()
 
 # =====================================================================
-# VIEW 4: DELTA CALCULATION (Auto-Lock Entry + Scale-In/Partial-Exit Avg)
+# VIEW 4: DELTA CALCULATION (Separate B/S Buttons + Separate Qty + Modal)
 # =====================================================================
-else:
+elif active_tab == "Delta Calculation":
     with ctrl5:
         d_col1, d_col2, d_col3 = st.columns([1.0, 1.3, 0.7], vertical_alignment="bottom")
         with d_col1:
@@ -1047,7 +1330,6 @@ else:
         return ref_spot, atm_strike
 
     def fetch_combined_ltp_map(strikes_list):
-        """Returns {strike: (ce_ltp, pe_ltp)} from live NSE API or TV WebSocket without touching Entry Price or Qty."""
         out = {}
         clean_strikes = [int(round(float(s))) for s in strikes_list if pd.notna(s)]
         if not clean_strikes:
@@ -1080,8 +1362,8 @@ else:
     state_key = f"delta_combined_{delta_sym}_{delta_exp_label}"
     active_step = disc_step or inst_cfg["step"]
 
-    # Action Toolbar: Fetch LTP, Clear Quantities, Reset Ladder, and Save / Load Presets
-    b1, b2, b3, b4, b5, b6 = st.columns([1.05, 1.0, 1.15, 0.85, 0.85, 0.85], vertical_alignment="center")
+    # Action Toolbar: Fetch LTP, Clear Qty, Reset Ladder, Add Custom Strike, and Save / Load Presets
+    b1, b2, b3, b4, b5, b6 = st.columns([1.05, 0.95, 1.15, 0.85, 0.85, 0.85], vertical_alignment="center")
     with b1:
         manual_fetch_btn = st.button("⚡ Fetch Live LTP Only", width="stretch", type="primary")
     with b2:
@@ -1095,7 +1377,7 @@ else:
     with b6:
         load_preset_btn = st.button("📂 Load Preset", width="stretch")
 
-    # Initialize combined CE | STRIKE | PE sheet (Entry Price starts at 0.00 until position Qty is entered)
+    # Initialize combined CE | STRIKE | PE sheet
     if state_key not in st.session_state or rebuild_clicked:
         _, atm_base = get_live_spot_and_atm(active_step)
         strikes = [atm_base + (i * active_step) for i in range(-strike_cnt, strike_cnt + 1)]
@@ -1114,7 +1396,6 @@ else:
             for s in strikes
         ])
 
-    # Clear all quantities & unlock/reset Entry Prices back to 0.00 while preserving strikes
     if clear_qty_btn:
         df_clr = st.session_state[state_key].copy()
         df_clr["CE Qty"] = 0
@@ -1124,7 +1405,6 @@ else:
         st.session_state[state_key] = df_clr
         st.rerun()
 
-    # Save / Load Preset Handlers (Preserves Qty, Locked Entry Price, Strikes & Lot Size)
     preset_full_key = f"{state_key}_{preset_slot}"
     if save_preset_btn:
         st.session_state["delta_presets"][preset_full_key] = {
@@ -1155,7 +1435,6 @@ else:
         else:
             st.warning(f"No saved positions found in {preset_slot} for {delta_sym} ({delta_exp_label}).")
 
-    # Manual fetch updates ONLY CE LTP and PE LTP, leaving locked Entry Price, Qty, and Strike intact
     if manual_fetch_btn:
         df_cur = st.session_state[state_key].copy()
         ltp_map = fetch_combined_ltp_map(df_cur["STRIKE"].tolist())
@@ -1172,8 +1451,12 @@ else:
         st.session_state[state_key] = df_cur
         st.rerun()
 
-    # Live fragment auto-updates CE LTP & PE LTP without clearing locked Entry Price, Qty, or Formula
-    @st.fragment(run_every=refresh_sec if auto_stream else None)
+    # Render Order Ticket Dialog if triggered by any row's B or S button
+    if st.session_state.get("order_ticket"):
+        show_order_ticket_modal()
+
+    # Live fragment: Separate [B][S] buttons beside independent CE Qty & PE Qty columns
+    @st.fragment(run_every=refresh_sec if (auto_stream and not st.session_state.get("order_ticket")) else None)
     def render_combined_delta_sheet():
         now_str = datetime.datetime.now().strftime("%H:%M:%S")
         live_spot, live_atm = get_live_spot_and_atm(active_step)
@@ -1195,81 +1478,131 @@ else:
 
         st.caption(
             f"🟢 **Live LTP Auto-Sync Active** (`{now_str}`) • Spot: **{live_spot:,.2f}** • ATM Strike: **{live_atm:,}** "
-            f"(Enter `+Qty` BUY / `-Qty` SELL — **Entry Price auto-locks to LTP on creation & auto-averages on scale-in or partial exit**)"
+            f"(Click **B** / **S** for Order Ticket popup or edit **CE Qty** / **PE Qty** directly)"
         )
 
-        edited_df = st.data_editor(
-            df_prev,
-            num_rows="dynamic",
-            width="stretch",
-            key=f"ed_combined_{state_key}",
-            column_config={
-                "CE Qty": st.column_config.NumberColumn("CE Qty (Lots)", step=1, format="%d"),
-                "CE Entry": st.column_config.NumberColumn("CE Entry (Locked/Avg)", step=0.05, format="%.2f"),
-                "CE LTP": st.column_config.NumberColumn("CE LTP (Live)", step=0.05, format="%.2f"),
-                "STRIKE": st.column_config.NumberColumn("STRIKE", step=int(active_step), format="%d", required=True),
-                "PE LTP": st.column_config.NumberColumn("PE LTP (Live)", step=0.05, format="%.2f"),
-                "PE Entry": st.column_config.NumberColumn("PE Entry (Locked/Avg)", step=0.05, format="%.2f"),
-                "PE Qty": st.column_config.NumberColumn("PE Qty (Lots)", step=1, format="%d"),
-            },
-        )
+        # Column Headers: [B | S] | CE Qty | CE Entry | CE LTP | STRIKE | PE LTP | PE Entry | PE Qty | [B | S]
+        hdr_cols = st.columns([0.42, 0.42, 0.85, 0.85, 0.80, 0.90, 0.80, 0.85, 0.85, 0.42, 0.42], vertical_alignment="center")
+        headers = ["CE B", "CE S", "CE Qty", "CE Entry", "CE LTP", "STRIKE", "PE LTP", "PE Entry", "PE Qty", "PE B", "PE S"]
+        for hc, htxt in zip(hdr_cols, headers):
+            hc.markdown(f'<div class="ladder-hdr">{htxt}</div>', unsafe_allow_html=True)
 
-        # Build lookup of previous row states by Strike to apply Auto-Lock & Weighted Average logic
-        prev_by_strike = {}
-        for _, pr in df_prev.iterrows():
-            if pd.notna(pr.get("STRIKE")):
-                prev_by_strike[int(round(float(pr["STRIKE"])))] = {
-                    "ce_q": int(pr.get("CE Qty") or 0),
-                    "ce_e": float(pr.get("CE Entry") or 0.0),
-                    "pe_q": int(pr.get("PE Qty") or 0),
-                    "pe_e": float(pr.get("PE Entry") or 0.0),
-                }
+        reconciled_df = df_prev.copy()
+        any_direct_change = False
 
-        reconciled_df = edited_df.copy()
-        new_strikes_to_fetch = []
-        for idx, er in reconciled_df.iterrows():
-            if pd.isna(er.get("STRIKE")):
-                continue
-            s_int = int(round(float(er["STRIKE"])))
-            if s_int not in ltp_map:
-                new_strikes_to_fetch.append(s_int)
+        for idx, row in df_prev.iterrows():
+            s_int = int(round(float(row["STRIKE"])))
+            ce_q = int(row["CE Qty"] or 0)
+            ce_e = float(row["CE Entry"] or 0.0)
+            ce_l = float(row["CE LTP"] or 0.0)
+            pe_l = float(row["PE LTP"] or 0.0)
+            pe_e = float(row["PE Entry"] or 0.0)
+            pe_q = int(row["PE Qty"] or 0)
 
-        if new_strikes_to_fetch:
-            extra_ltp = fetch_combined_ltp_map(new_strikes_to_fetch)
-            ltp_map.update(extra_ltp)
+            rc = st.columns([0.42, 0.42, 0.85, 0.85, 0.80, 0.90, 0.80, 0.85, 0.85, 0.42, 0.42], vertical_alignment="center")
 
-        entry_changed = False
-        for idx, er in reconciled_df.iterrows():
-            if pd.isna(er.get("STRIKE")):
-                continue
-            s_int = int(round(float(er["STRIKE"])))
-            c_ltp = float(er.get("CE LTP") or 0.0)
-            p_ltp = float(er.get("PE LTP") or 0.0)
-            if s_int in ltp_map:
-                if ltp_map[s_int][0] > 0:
-                    c_ltp = ltp_map[s_int][0]
-                    reconciled_df.at[idx, "CE LTP"] = c_ltp
-                if ltp_map[s_int][1] > 0:
-                    p_ltp = ltp_map[s_int][1]
-                    reconciled_df.at[idx, "PE LTP"] = p_ltp
+            # CE Buy & Sell Buttons (Separate from CE Qty)
+            with rc[0]:
+                if st.button("B", key=f"btn_buy_ce_{state_key}_{s_int}", width="stretch"):
+                    st.session_state["order_ticket"] = {
+                        "symbol": delta_sym, "expiry": delta_exp_label, "strike": s_int, "opt_type": "CE",
+                        "side": "BUY", "ltp": ce_l, "lot_size": int(lot_size), "state_key": state_key,
+                        "cur_qty": ce_q, "cur_entry": ce_e,
+                    }
+                    st.session_state["tkt_side"] = "BUY"
+                    st.rerun()
+            with rc[1]:
+                if st.button("S", key=f"btn_sell_ce_{state_key}_{s_int}", width="stretch"):
+                    st.session_state["order_ticket"] = {
+                        "symbol": delta_sym, "expiry": delta_exp_label, "strike": s_int, "opt_type": "CE",
+                        "side": "SELL", "ltp": ce_l, "lot_size": int(lot_size), "state_key": state_key,
+                        "cur_qty": ce_q, "cur_entry": ce_e,
+                    }
+                    st.session_state["tkt_side"] = "SELL"
+                    st.rerun()
 
-            prev_info = prev_by_strike.get(s_int, {"ce_q": 0, "ce_e": 0.0, "pe_q": 0, "pe_e": 0.0})
-            new_ce_q = int(er.get("CE Qty") or 0)
-            ed_ce_e = float(er.get("CE Entry") or 0.0)
-            updated_ce_e = compute_updated_avg_entry(prev_info["ce_q"], prev_info["ce_e"], new_ce_q, ed_ce_e, c_ltp)
-            if abs(updated_ce_e - ed_ce_e) > 1e-6:
-                reconciled_df.at[idx, "CE Entry"] = updated_ce_e
-                entry_changed = True
+            # Separate CE Qty Input
+            with rc[2]:
+                new_ce_q = st.number_input(
+                    "CE Qty", value=ce_q, step=1, format="%d", label_visibility="collapsed",
+                    key=f"inp_ceq_{state_key}_{s_int}",
+                )
 
-            new_pe_q = int(er.get("PE Qty") or 0)
-            ed_pe_e = float(er.get("PE Entry") or 0.0)
-            updated_pe_e = compute_updated_avg_entry(prev_info["pe_q"], prev_info["pe_e"], new_pe_q, ed_pe_e, p_ltp)
-            if abs(updated_pe_e - ed_pe_e) > 1e-6:
-                reconciled_df.at[idx, "PE Entry"] = updated_pe_e
-                entry_changed = True
+            # Separate CE Entry Input
+            with rc[3]:
+                new_ce_e = st.number_input(
+                    "CE Entry", value=ce_e, step=0.05, format="%.2f", label_visibility="collapsed",
+                    key=f"inp_cee_{state_key}_{s_int}",
+                )
 
-        st.session_state[state_key] = reconciled_df.copy()
-        if entry_changed:
+            # Live CE LTP Cell
+            with rc[4]:
+                st.markdown(f'<div class="ladder-val-cell">{ce_l:,.2f}</div>', unsafe_allow_html=True)
+
+            # Center Strike Cell (Gold if ATM)
+            with rc[5]:
+                s_cls = "ladder-strike-atm" if (live_atm > 0 and s_int == live_atm) else "ladder-strike-cell"
+                st.markdown(f'<div class="{s_cls}">{s_int:,}</div>', unsafe_allow_html=True)
+
+            # Live PE LTP Cell
+            with rc[6]:
+                st.markdown(f'<div class="ladder-val-cell">{pe_l:,.2f}</div>', unsafe_allow_html=True)
+
+            # Separate PE Entry Input
+            with rc[7]:
+                new_pe_e = st.number_input(
+                    "PE Entry", value=pe_e, step=0.05, format="%.2f", label_visibility="collapsed",
+                    key=f"inp_pee_{state_key}_{s_int}",
+                )
+
+            # Separate PE Qty Input
+            with rc[8]:
+                new_pe_q = st.number_input(
+                    "PE Qty", value=pe_q, step=1, format="%d", label_visibility="collapsed",
+                    key=f"inp_peq_{state_key}_{s_int}",
+                )
+
+            # PE Buy & Sell Buttons (Separate from PE Qty)
+            with rc[9]:
+                if st.button("B", key=f"btn_buy_pe_{state_key}_{s_int}", width="stretch"):
+                    st.session_state["order_ticket"] = {
+                        "symbol": delta_sym, "expiry": delta_exp_label, "strike": s_int, "opt_type": "PE",
+                        "side": "BUY", "ltp": pe_l, "lot_size": int(lot_size), "state_key": state_key,
+                        "cur_qty": pe_q, "cur_entry": pe_e,
+                    }
+                    st.session_state["tkt_side"] = "BUY"
+                    st.rerun()
+            with rc[10]:
+                if st.button("S", key=f"btn_sell_pe_{state_key}_{s_int}", width="stretch"):
+                    st.session_state["order_ticket"] = {
+                        "symbol": delta_sym, "expiry": delta_exp_label, "strike": s_int, "opt_type": "PE",
+                        "side": "SELL", "ltp": pe_l, "lot_size": int(lot_size), "state_key": state_key,
+                        "cur_qty": pe_q, "cur_entry": pe_e,
+                    }
+                    st.session_state["tkt_side"] = "SELL"
+                    st.rerun()
+
+            # Reconcile direct inline Qty / Entry edits & auto-log to Orderbook
+            if int(new_ce_q) != ce_q or abs(float(new_ce_e) - ce_e) > 1e-6:
+                upd_ce_e = compute_updated_avg_entry(ce_q, ce_e, int(new_ce_q), float(new_ce_e), ce_l)
+                reconciled_df.at[idx, "CE Qty"] = int(new_ce_q)
+                reconciled_df.at[idx, "CE Entry"] = upd_ce_e
+                if int(new_ce_q) != ce_q:
+                    act, d_lots, tag = classify_order_transition(ce_q, int(new_ce_q))
+                    record_orderbook_entry(delta_sym, delta_exp_label, s_int, "CE", act, "DIRECT", d_lots, int(lot_size), ce_l, tag)
+                any_direct_change = True
+
+            if int(new_pe_q) != pe_q or abs(float(new_pe_e) - pe_e) > 1e-6:
+                upd_pe_e = compute_updated_avg_entry(pe_q, pe_e, int(new_pe_q), float(new_pe_e), pe_l)
+                reconciled_df.at[idx, "PE Qty"] = int(new_pe_q)
+                reconciled_df.at[idx, "PE Entry"] = upd_pe_e
+                if int(new_pe_q) != pe_q:
+                    act, d_lots, tag = classify_order_transition(pe_q, int(new_pe_q))
+                    record_orderbook_entry(delta_sym, delta_exp_label, s_int, "PE", act, "DIRECT", d_lots, int(lot_size), pe_l, tag)
+                any_direct_change = True
+
+        if any_direct_change:
+            st.session_state[state_key] = reconciled_df.copy()
             st.rerun()
 
         # Calculate Formulas & Live MTM P&L from Locked/Averaged Entry Price
@@ -1298,7 +1631,7 @@ else:
         st.markdown(f"#### 📌 Active Created Positions ({len(active_pos_df)})")
 
         if active_pos_df.empty:
-            st.info("No active positions created yet. Enter a non-zero **CE Qty** or **PE Qty** in the editor above to lock Entry Price and view active positions here.")
+            st.info("No active positions created yet. Click **B** / **S** on any strike row or enter a non-zero **CE Qty** / **PE Qty** above.")
         else:
             def style_combined_out(row):
                 styles = [""] * len(row)
@@ -1337,7 +1670,7 @@ else:
                 height=dynamic_height,
             )
 
-        # --- Compact Small Summary Boxes (CE Total, PE Total, Net Diff, DELTA %, Live MTM P&L) ---
+        # --- Compact Small Summary Boxes ---
         ce_sum = float(active_pos_df["CE Formula"].sum())
         pe_sum = float(active_pos_df["PE Formula"].sum())
         net_diff = ce_sum - pe_sum
@@ -1374,3 +1707,101 @@ else:
             )
 
     render_combined_delta_sheet()
+
+# =====================================================================
+# VIEW 5: ORDERBOOK TAB (Executed Orders, Filters, Manual Entry & CSV)
+# =====================================================================
+else:
+    ob_list = st.session_state["orderbook"]
+    ob_df = pd.DataFrame(ob_list) if ob_list else pd.DataFrame(
+        columns=["Order ID", "Time", "Symbol", "Expiry", "Strike", "Type", "Action", "Order Type", "Lots", "Lot Size", "Total Qty", "Price", "Value (₹)", "SL / TP", "Tag", "Status"]
+    )
+
+    with ctrl5:
+        f1, f2, f3 = st.columns([1.0, 1.0, 1.0], vertical_alignment="bottom")
+        with f1:
+            sym_choices = ["All"] + sorted(ob_df["Symbol"].unique().tolist()) if not ob_df.empty else ["All"]
+            ob_sym_filter = st.selectbox("Filter Symbol", sym_choices, index=0)
+        with f2:
+            ob_side_filter = st.selectbox("Filter Side", ["All", "BUY", "SELL"], index=0)
+        with f3:
+            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+            if st.button("🗑️ Clear Orderbook", width="stretch"):
+                st.session_state["orderbook"] = []
+                st.rerun()
+
+    filtered_ob = ob_df.copy()
+    if not filtered_ob.empty:
+        if ob_sym_filter != "All":
+            filtered_ob = filtered_ob[filtered_ob["Symbol"] == ob_sym_filter]
+        if ob_side_filter != "All":
+            filtered_ob = filtered_ob[filtered_ob["Action"] == ob_side_filter]
+
+    # Top Orderbook Summary Cards
+    tot_orders = len(filtered_ob)
+    buy_lots = int(filtered_ob[filtered_ob["Action"] == "BUY"]["Lots"].sum()) if not filtered_ob.empty else 0
+    sell_lots = int(filtered_ob[filtered_ob["Action"] == "SELL"]["Lots"].sum()) if not filtered_ob.empty else 0
+    tot_turnover = float(filtered_ob["Value (₹)"].sum()) if not filtered_ob.empty else 0.0
+
+    om1, om2, om3, om4 = st.columns(4)
+    om1.metric("TOTAL ORDERS", f"{tot_orders:,}")
+    om2.metric("BUY LOTS", f"{buy_lots:,}")
+    om3.metric("SELL LOTS", f"{sell_lots:,}")
+    om4.metric("TOTAL TURNOVER", f"₹{tot_turnover:,.2f}")
+
+    # Optional Manual Order Entry Expander
+    with st.expander("➕ Log Manual Order Entry", expanded=False):
+        mc1, mc2, mc3, mc4, mc5, mc6, mc7 = st.columns([1.0, 1.1, 0.9, 0.7, 0.8, 0.8, 0.9], vertical_alignment="bottom")
+        with mc1:
+            m_sym = st.selectbox("Symbol", list(DELTA_INSTRUMENTS.keys()), key="ob_m_sym")
+        with mc2:
+            m_exp = st.text_input("Expiry", value="01-Dec-2026", key="ob_m_exp")
+        with mc3:
+            m_strike = st.number_input("Strike", min_value=1, value=25850, step=50, key="ob_m_strike")
+        with mc4:
+            m_type = st.selectbox("Type", ["CE", "PE"], key="ob_m_type")
+        with mc5:
+            m_act = st.selectbox("Action", ["BUY", "SELL"], key="ob_m_act")
+        with mc6:
+            m_lots = st.number_input("Lots", min_value=1, value=1, step=1, key="ob_m_lots")
+        with mc7:
+            m_px = st.number_input("Price", min_value=0.05, value=100.0, step=0.5, key="ob_m_px")
+
+        if st.button("Add Order to Orderbook", type="primary"):
+            m_lot_sz = DELTA_INSTRUMENTS[m_sym]["lot"]
+            record_orderbook_entry(m_sym, m_exp, int(m_strike), m_type, m_act, "MANUAL", int(m_lots), int(m_lot_sz), float(m_px), "MANUAL ENTRY")
+            st.rerun()
+
+    if filtered_ob.empty:
+        st.info("No orders recorded yet. Place trades using the **B** / **S** buttons or Qty inputs in **Delta Calculation**, and every execution will appear here automatically.")
+    else:
+        def style_orderbook(row):
+            styles = [""] * len(row)
+            act_idx = filtered_ob.columns.get_loc("Action")
+            if row["Action"] == "BUY":
+                styles[act_idx] = "color: #4ADE80; font-weight: 800"
+            elif row["Action"] == "SELL":
+                styles[act_idx] = "color: #F87171; font-weight: 800"
+            return styles
+
+        st.dataframe(
+            filtered_ob.style.apply(style_orderbook, axis=1).format({
+                "Strike": "{:,.0f}",
+                "Lots": "{:,d}",
+                "Lot Size": "{:,d}",
+                "Total Qty": "{:,d}",
+                "Price": "{:,.2f}",
+                "Value (₹)": "₹{:,.2f}",
+            }),
+            width="stretch",
+            hide_index=True,
+            height=430,
+        )
+
+        csv_bytes = filtered_ob.to_csv(index=False).encode("utf-8")
+        st.download_button(
+            "📥 Export Orderbook CSV",
+            data=csv_bytes,
+            file_name=f"orderbook_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+            mime="text/csv",
+        )
