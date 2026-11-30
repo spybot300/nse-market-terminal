@@ -106,7 +106,7 @@ st.markdown(
         background: transparent !important;
     }
 
-    /* Active Tab Gold Underline (matched dynamically via marker class) */
+    /* Active Tab Gold Underline */
     .active-tab-marker + div button,
     div[data-testid="stVerticalBlock"]:has(.active-tab-marker) button {
         color: #F59E0B !important;
@@ -143,22 +143,13 @@ st.markdown(
         white-space: nowrap;
     }
 
-    /* Micro-label above non-selectbox controls so every control aligns on the exact same baseline */
+    /* Micro-label above non-selectbox controls */
     .ctrl-micro-label {
         font-size: 0.82rem;
         font-weight: 500;
         color: #94A3B8;
         margin-bottom: 4px;
         line-height: 1.2;
-    }
-    .toggle-box {
-        background-color: #162238;
-        border: 1px solid #2D4263;
-        border-radius: 8px;
-        height: 40px;
-        padding: 0 12px;
-        display: flex;
-        align-items: center;
     }
 
     .nav-divider {
@@ -167,7 +158,7 @@ st.markdown(
         margin-bottom: 12px;
     }
 
-    /* Equal-Height Metric Cards (104px fixed height across all 6 cards) */
+    /* Equal-Height Metric Cards */
     div[data-testid="stMetric"] {
         background-color: #152036;
         border: 1px solid #263859;
@@ -193,36 +184,47 @@ st.markdown(
         margin-top: 2px !important;
     }
 
-    /* Excel Delta Summary Boxes */
+    /* Equal-Height Delta Summary Boxes */
+    .summary-card {
+        border-radius: 8px;
+        height: 76px;
+        padding: 10px 16px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: flex-end;
+    }
+    .summary-card-label {
+        font-size: 0.74rem;
+        font-weight: 600;
+        letter-spacing: 0.5px;
+        opacity: 0.88;
+        margin-bottom: 2px;
+    }
+    .summary-card-val {
+        font-size: 1.3rem;
+        font-weight: 800;
+        line-height: 1.15;
+    }
     .ce-total-box {
         background: linear-gradient(90deg, #065F46 0%, #10B981 100%);
         border: 2px solid #3B82F6;
-        border-radius: 8px;
-        padding: 12px 16px;
         color: #FFFFFF;
-        font-weight: 700;
-        font-size: 1.15rem;
-        text-align: right;
     }
     .pe-total-box {
         background: linear-gradient(90deg, #991B1B 0%, #EF4444 100%);
         border: 2px solid #EF4444;
-        border-radius: 8px;
-        padding: 12px 16px;
         color: #FFFFFF;
-        font-weight: 700;
-        font-size: 1.15rem;
-        text-align: right;
+    }
+    .net-diff-box {
+        background-color: #152036;
+        border: 2px solid #38BDF8;
+        color: #F8FAFC;
     }
     .delta-pct-box {
         background-color: #000000;
         border: 2px solid #F59E0B;
-        border-radius: 8px;
-        padding: 12px 16px;
-        color: #F8FAFC;
-        font-weight: 800;
-        font-size: 1.25rem;
-        text-align: right;
+        color: #FDE68A;
     }
     </style>
     """,
@@ -487,7 +489,7 @@ def ensure_tv_subscriptions(store, tickers):
         except Exception:
             store["subscribed"].clear()
 
-@st.cache_data(ttl=5)
+@st.cache_data(ttl=4)
 def fetch_nse_api_chain(symbol: str, selected_expiry: str):
     try:
         nse = get_nse_client()
@@ -932,7 +934,7 @@ elif active_tab == "MCX Watchlist":
     render_mcx_watchlist()
 
 # =====================================================================
-# VIEW 4: DELTA CALCULATION (Editable CE & PE Ladders + Live LTP Fetch)
+# VIEW 4: DELTA CALCULATION (Combined CE|STRIKE|PE Table + Live LTP Auto-Update)
 # =====================================================================
 else:
     with ctrl5:
@@ -966,39 +968,47 @@ else:
         active_mcx_prefix = ""
         tv_exp_code = inst_cfg["exp_map"].get(delta_exp_label) or nse_date_to_yymmdd(delta_exp_label)
 
-    def lookup_live_option_prices(strikes_list, side_type):
-        prices_out = {}
+    def fetch_combined_ltp_map(strikes_list):
+        """Returns {strike: (ce_ltp, pe_ltp)} from live NSE API or TV WebSocket without touching Entry Price or Qty."""
+        out = {}
+        clean_strikes = [int(round(float(s))) for s in strikes_list if pd.notna(s)]
+        if not clean_strikes:
+            return out
+
         if inst_cfg["source"] == "NSE":
             chain = fetch_nse_api_chain(inst_cfg["sym"], delta_exp_label)
             if chain.get("ok"):
                 smap = chain["strikes_map"]
-                for s in strikes_list:
-                    leg = smap.get(int(round(float(s))), {}).get(side_type, {})
-                    ltp = float(leg.get("lastPrice") or 0.0)
-                    prev = float(leg.get("previousClose") or ltp)
-                    prices_out[s] = (prev, ltp)
-                return prices_out
-            tickers = [f"{inst_cfg['tv_opt']}{tv_exp_code}{side_type[0]}{int(round(float(s)))}" for s in strikes_list]
+                for s in clean_strikes:
+                    item = smap.get(s, {})
+                    ce_ltp = float(item.get("CE", {}).get("lastPrice") or 0.0)
+                    pe_ltp = float(item.get("PE", {}).get("lastPrice") or 0.0)
+                    out[s] = (ce_ltp, pe_ltp)
+                return out
+            tickers = [f"{inst_cfg['tv_opt']}{tv_exp_code}{side}{s}" for s in clean_strikes for side in ("C", "P")]
         else:
-            tickers = [f"{active_mcx_prefix}{side_type[0]}{int(round(float(s)))}" for s in strikes_list]
+            tickers = [f"{active_mcx_prefix}{side}{s}" for s in clean_strikes for side in ("C", "P")]
 
         ensure_tv_subscriptions(tv_store, tickers)
-        for s, tkr in zip(strikes_list, tickers):
-            q = tv_store["quotes"].get(tkr, {})
-            ltp = float(q.get("lp") or q.get("prev_close_price") or 0.0)
-            prev = float(q.get("prev_close_price") or ltp)
-            prices_out[s] = (prev, ltp)
-        return prices_out
+        for s in clean_strikes:
+            prefix = f"{inst_cfg['tv_opt']}{tv_exp_code}" if inst_cfg["source"] == "NSE" else active_mcx_prefix
+            q_ce = tv_store["quotes"].get(f"{prefix}C{s}", {})
+            q_pe = tv_store["quotes"].get(f"{prefix}P{s}", {})
+            ce_ltp = float(q_ce.get("lp") or q_ce.get("prev_close_price") or 0.0)
+            pe_ltp = float(q_pe.get("lp") or q_pe.get("prev_close_price") or 0.0)
+            out[s] = (ce_ltp, pe_ltp)
+        return out
 
-    state_key = f"delta_sheet_{delta_sym}_{delta_exp_label}"
+    state_key = f"delta_combined_{delta_sym}_{delta_exp_label}"
     active_step = disc_step or inst_cfg["step"]
 
     b1, b2, _ = st.columns([1.2, 1.4, 2.4])
     with b1:
-        refresh_prices_btn = st.button("⚡ Fetch Live LTP from Main Tab", width="stretch", type="primary")
+        manual_fetch_btn = st.button("⚡ Fetch Live LTP Only", width="stretch", type="primary")
     with b2:
-        rebuild_clicked = st.button("🔄 Rebuild Ladder Around Live ATM", width="stretch")
+        rebuild_clicked = st.button("🔄 Reset Ladder Around ATM", width="stretch")
 
+    # Initialize combined CE | STRIKE | PE sheet only once per Symbol+Expiry (or on explicit Reset)
     if state_key not in st.session_state or rebuild_clicked:
         ref_spot = 0.0
         if nse_live_data.get("ok") and nse_live_data.get("spot"):
@@ -1009,110 +1019,144 @@ else:
             ref_spot = float(q_ref.get("lp") or q_ref.get("prev_close_price") or (25750 if "NIFTY" in delta_sym else 125500))
 
         atm_base = int(round(ref_spot / active_step) * active_step)
-        ce_strikes = [atm_base + (i * active_step) for i in range(-strike_cnt, strike_cnt + 1)]
-        pe_strikes = list(reversed(ce_strikes))
+        strikes = [atm_base + (i * active_step) for i in range(-strike_cnt, strike_cnt + 1)]
+        ltp_map = fetch_combined_ltp_map(strikes)
 
-        ce_live = lookup_live_option_prices(ce_strikes, "CE")
-        pe_live = lookup_live_option_prices(pe_strikes, "PE")
+        st.session_state[state_key] = pd.DataFrame([
+            {
+                "CE Qty": 0,
+                "CE Entry": ltp_map.get(s, (0.0, 0.0))[0],
+                "CE LTP": ltp_map.get(s, (0.0, 0.0))[0],
+                "STRIKE": s,
+                "PE LTP": ltp_map.get(s, (0.0, 0.0))[1],
+                "PE Entry": ltp_map.get(s, (0.0, 0.0))[1],
+                "PE Qty": 0,
+            }
+            for s in strikes
+        ])
 
-        st.session_state[state_key] = {
-            "ce": pd.DataFrame([
-                {"Strike": s, "Type": "CE", "Curr Price": ce_live.get(s, (0.0, 0.0))[0], "LTP": ce_live.get(s, (0.0, 0.0))[1], "Qty": 0}
-                for s in ce_strikes
-            ]),
-            "pe": pd.DataFrame([
-                {"Strike": s, "Type": "PE", "Curr Price": pe_live.get(s, (0.0, 0.0))[0], "LTP": pe_live.get(s, (0.0, 0.0))[1], "Qty": 0}
-                for s in pe_strikes
-            ]),
-        }
-
-    if refresh_prices_btn:
-        cur_ce = st.session_state[state_key]["ce"].copy()
-        cur_pe = st.session_state[state_key]["pe"].copy()
-        ce_live = lookup_live_option_prices(cur_ce["Strike"].dropna().tolist(), "CE")
-        pe_live = lookup_live_option_prices(cur_pe["Strike"].dropna().tolist(), "PE")
-        for idx, r in cur_ce.iterrows():
-            s = r["Strike"]
-            if s in ce_live and ce_live[s][1] > 0:
-                cur_ce.at[idx, "Curr Price"] = ce_live[s][0]
-                cur_ce.at[idx, "LTP"] = ce_live[s][1]
-        for idx, r in cur_pe.iterrows():
-            s = r["Strike"]
-            if s in pe_live and pe_live[s][1] > 0:
-                cur_pe.at[idx, "Curr Price"] = pe_live[s][0]
-                cur_pe.at[idx, "LTP"] = pe_live[s][1]
-        st.session_state[state_key]["ce"] = cur_ce
-        st.session_state[state_key]["pe"] = cur_pe
+    # Manual fetch updates ONLY CE LTP and PE LTP, leaving Entry Price, Qty, and Strike intact
+    if manual_fetch_btn:
+        df_cur = st.session_state[state_key].copy()
+        ltp_map = fetch_combined_ltp_map(df_cur["STRIKE"].tolist())
+        for idx, r in df_cur.iterrows():
+            s_val = r["STRIKE"]
+            if pd.notna(s_val):
+                s_int = int(round(float(s_val)))
+                if s_int in ltp_map:
+                    c_lp, p_lp = ltp_map[s_int]
+                    if c_lp > 0:
+                        df_cur.at[idx, "CE LTP"] = c_lp
+                    if p_lp > 0:
+                        df_cur.at[idx, "PE LTP"] = p_lp
+        st.session_state[state_key] = df_cur
         st.rerun()
 
-    col_ce, col_pe = st.columns([1, 1])
+    # Live fragment auto-updates CE LTP & PE LTP without clearing Entry Price, Qty, or Formula
+    @st.fragment(run_every=refresh_sec if auto_stream else None)
+    def render_combined_delta_sheet():
+        now_str = datetime.datetime.now().strftime("%H:%M:%S")
+        df_state = st.session_state[state_key].copy()
 
-    with col_ce:
-        st.markdown("#### 🟩 CALLS (CE) — Edit Strike, LTP, or Qty")
-        edited_ce = st.data_editor(
-            st.session_state[state_key]["ce"],
+        # Sync ONLY CE LTP and PE LTP from live feed on every refresh tick
+        ltp_map = fetch_combined_ltp_map(df_state["STRIKE"].tolist())
+        for idx, r in df_state.iterrows():
+            s_val = r["STRIKE"]
+            if pd.notna(s_val):
+                s_int = int(round(float(s_val)))
+                if s_int in ltp_map:
+                    c_lp, p_lp = ltp_map[s_int]
+                    if c_lp > 0:
+                        df_state.at[idx, "CE LTP"] = c_lp
+                    if p_lp > 0:
+                        df_state.at[idx, "PE LTP"] = p_lp
+        st.session_state[state_key] = df_state
+
+        st.caption(f"🟢 **Live LTP Auto-Sync Active** (`{now_str}`) — Edit **CE Qty**, **CE Entry**, **STRIKE**, **PE Entry**, or **PE Qty** below; only **CE LTP** & **PE LTP** auto-update:")
+
+        edited_df = st.data_editor(
+            df_state,
             num_rows="dynamic",
             width="stretch",
-            key=f"ed_ce_{state_key}",
+            key=f"ed_combined_{state_key}",
             column_config={
-                "Strike": st.column_config.NumberColumn("Strike", step=int(active_step), format="%d", required=True),
-                "Type": st.column_config.TextColumn("Type", disabled=True, default="CE"),
-                "Curr Price": st.column_config.NumberColumn("Curr Price", step=0.05, format="%.2f"),
-                "LTP": st.column_config.NumberColumn("LTP", step=0.05, format="%.2f"),
-                "Qty": st.column_config.NumberColumn("Qty (Lots)", step=1, format="%d"),
+                "CE Qty": st.column_config.NumberColumn("CE Qty (Lots)", step=1, format="%d"),
+                "CE Entry": st.column_config.NumberColumn("CE Entry Price", step=0.05, format="%.2f"),
+                "CE LTP": st.column_config.NumberColumn("CE LTP (Live)", step=0.05, format="%.2f"),
+                "STRIKE": st.column_config.NumberColumn("STRIKE", step=int(active_step), format="%d", required=True),
+                "PE LTP": st.column_config.NumberColumn("PE LTP (Live)", step=0.05, format="%.2f"),
+                "PE Entry": st.column_config.NumberColumn("PE Entry Price", step=0.05, format="%.2f"),
+                "PE Qty": st.column_config.NumberColumn("PE Qty (Lots)", step=1, format="%d"),
             },
         )
-        edited_ce["Formula"] = edited_ce["LTP"].fillna(0.0) * edited_ce["Qty"].fillna(0) * float(lot_size)
+
+        # Persist user edits to Entry Price, Qty, and Strike back to session state
+        st.session_state[state_key] = edited_df.copy()
+
+        # Calculate Formulas: CE Formula = CE LTP * CE Qty * Lot Size | PE Formula = PE LTP * PE Qty * Lot Size
+        calc_df = edited_df.copy()
+        calc_df["CE Formula"] = calc_df["CE LTP"].fillna(0.0) * calc_df["CE Qty"].fillna(0) * float(lot_size)
+        calc_df["PE Formula"] = calc_df["PE LTP"].fillna(0.0) * calc_df["PE Qty"].fillna(0) * float(lot_size)
+
+        display_cols = [
+            "CE Formula", "CE Qty", "CE Entry", "CE LTP",
+            "STRIKE",
+            "PE LTP", "PE Entry", "PE Qty", "PE Formula",
+        ]
+
+        def style_combined_out(row):
+            styles = [""] * len(row)
+            styles[4] = "background-color: #1B2A4A; font-weight: bold; color: #38BDF8"
+            if row["CE Formula"] != 0:
+                styles[0] = "color: #4ADE80; font-weight: bold"
+            if row["PE Formula"] != 0:
+                styles[8] = "color: #F87171; font-weight: bold"
+            return styles
+
         st.dataframe(
-            edited_ce[["Strike", "Type", "Curr Price", "LTP", "Qty", "Formula"]].style.format({
-                "Strike": "{:,.0f}", "Curr Price": "{:,.2f}", "LTP": "{:,.2f}", "Qty": "{:,d}", "Formula": "{:,.2f}"
-            }),
+            calc_df[display_cols].style.apply(style_combined_out, axis=1).format({
+                "CE Formula": "{:,.2f}",
+                "CE Qty": "{:,d}",
+                "CE Entry": "{:,.2f}",
+                "CE LTP": "{:,.2f}",
+                "STRIKE": "{:,.0f}",
+                "PE LTP": "{:,.2f}",
+                "PE Entry": "{:,.2f}",
+                "PE Qty": "{:,d}",
+                "PE Formula": "{:,.2f}",
+            }, na_rep="-"),
             width="stretch",
             hide_index=True,
-            height=240,
+            height=340,
         )
 
-    with col_pe:
-        st.markdown("#### 🟥 PUTS (PE) — Edit Strike, LTP, or Qty")
-        edited_pe = st.data_editor(
-            st.session_state[state_key]["pe"],
-            num_rows="dynamic",
-            width="stretch",
-            key=f"ed_pe_{state_key}",
-            column_config={
-                "Strike": st.column_config.NumberColumn("Strike", step=int(active_step), format="%d", required=True),
-                "Type": st.column_config.TextColumn("Type", disabled=True, default="PE"),
-                "Curr Price": st.column_config.NumberColumn("Curr Price", step=0.05, format="%.2f"),
-                "LTP": st.column_config.NumberColumn("LTP", step=0.05, format="%.2f"),
-                "Qty": st.column_config.NumberColumn("Qty (Lots)", step=1, format="%d"),
-            },
-        )
-        edited_pe["Formula"] = edited_pe["LTP"].fillna(0.0) * edited_pe["Qty"].fillna(0) * float(lot_size)
-        st.dataframe(
-            edited_pe[["Strike", "Type", "Curr Price", "LTP", "Qty", "Formula"]].style.format({
-                "Strike": "{:,.0f}", "Curr Price": "{:,.2f}", "LTP": "{:,.2f}", "Qty": "{:,d}", "Formula": "{:,.2f}"
-            }),
-            width="stretch",
-            hide_index=True,
-            height=240,
-        )
+        # --- Equal-Height Summary Boxes (CE Total, PE Total, Net Value, DELTA %) ---
+        ce_sum = float(calc_df["CE Formula"].sum())
+        pe_sum = float(calc_df["PE Formula"].sum())
+        net_diff = ce_sum - pe_sum
+        delta_pct = ((ce_sum - pe_sum) / ce_sum * 100.0) if ce_sum != 0 else 0.0
 
-    ce_sum = float(edited_ce["Formula"].sum())
-    pe_sum = float(edited_pe["Formula"].sum())
-    net_diff = ce_sum - pe_sum
-    delta_pct = ((ce_sum - pe_sum) / ce_sum * 100.0) if ce_sum != 0 else 0.0
+        st.markdown("<div style='height: 10px;'></div>", unsafe_allow_html=True)
+        s1, s2, s3, s4 = st.columns(4)
+        with s1:
+            st.markdown(
+                f'<div class="summary-card ce-total-box"><div class="summary-card-label">CE TOTAL</div><div class="summary-card-val">{ce_sum:,.2f}</div></div>',
+                unsafe_allow_html=True,
+            )
+        with s2:
+            st.markdown(
+                f'<div class="summary-card pe-total-box"><div class="summary-card-label">PE TOTAL</div><div class="summary-card-val">{pe_sum:,.2f}</div></div>',
+                unsafe_allow_html=True,
+            )
+        with s3:
+            st.markdown(
+                f'<div class="summary-card net-diff-box"><div class="summary-card-label">NET DIFFERENCE (CE − PE)</div><div class="summary-card-val">{net_diff:+,.2f}</div></div>',
+                unsafe_allow_html=True,
+            )
+        with s4:
+            st.markdown(
+                f'<div class="summary-card delta-pct-box"><div class="summary-card-label">DELTA % ((CE − PE) / CE)</div><div class="summary-card-val">{delta_pct:+.2f}%</div></div>',
+                unsafe_allow_html=True,
+            )
 
-    st.markdown("---")
-    s1, s2, s3, s4 = st.columns([1.2, 1.2, 1.2, 1.2])
-    with s1:
-        st.caption("CE TOTAL (GREEN BOX)")
-        st.markdown(f'<div class="ce-total-box">{ce_sum:,.2f}</div>', unsafe_allow_html=True)
-    with s2:
-        st.caption("PE TOTAL (RED BOX)")
-        st.markdown(f'<div class="pe-total-box">{pe_sum:,.2f}</div>', unsafe_allow_html=True)
-    with s3:
-        st.caption("NET DIFFERENCE (CE − PE)")
-        st.metric("NET VALUE", f"{net_diff:+,.2f}")
-    with s4:
-        st.caption("DELTA % ((CE − PE) / CE)")
-        st.markdown(f'<div class="delta-pct-box">DELTA: {delta_pct:+.2f}%</div>', unsafe_allow_html=True)
+    render_combined_delta_sheet()
