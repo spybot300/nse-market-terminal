@@ -146,68 +146,80 @@ NSE_INDICES = {
 }
 
 MCX_COMMODITIES = {
-    "GOLD (MCX)": {"root": "GOLD", "fut": "MCX:GOLD1!", "opt_prefix": "MCX:GOLD", "step": 1000, "lot": 100},
-    "GOLDM (MCX)": {"root": "GOLDM", "fut": "MCX:GOLDM1!", "opt_prefix": "MCX:GOLDM", "step": 500, "lot": 10},
-    "SILVER (MCX)": {"root": "SILVER", "fut": "MCX:SILVER1!", "opt_prefix": "MCX:SILVER", "step": 1000, "lot": 30},
-    "SILVERM (MCX)": {"root": "SILVERM", "fut": "MCX:SILVERM1!", "opt_prefix": "MCX:SILVERM", "step": 1000, "lot": 5},
-    "CRUDEOIL (MCX)": {"root": "CRUDEOIL", "fut": "MCX:CRUDEOIL1!", "opt_prefix": "MCX:CRUDEOIL", "step": 50, "lot": 100},
-    "NATURALGAS (MCX)": {"root": "NATURALGAS", "fut": "MCX:NATURALGAS1!", "opt_prefix": "MCX:NATURALGAS", "step": 5, "lot": 1250},
+    "GOLD (MCX)": {"root": "GOLD", "fut": "MCX:GOLD1!", "step": 1000, "lot": 100, "fallback_prefix": "MCX:GOLDG2027"},
+    "GOLDM (MCX)": {"root": "GOLDM", "fut": "MCX:GOLDM1!", "step": 500, "lot": 10, "fallback_prefix": "MCX:GOLDMZ2026"},
+    "SILVER (MCX)": {"root": "SILVER", "fut": "MCX:SILVER1!", "step": 1000, "lot": 30, "fallback_prefix": "MCX:SILVERH2027"},
+    "SILVERM (MCX)": {"root": "SILVERM", "fut": "MCX:SILVERM1!", "step": 1000, "lot": 5, "fallback_prefix": "MCX:SILVERMG2027"},
+    "CRUDEOIL (MCX)": {"root": "CRUDEOIL", "fut": "MCX:CRUDEOIL1!", "step": 50, "lot": 100, "fallback_prefix": "MCX:CRUDEOILZ2026"},
+    "NATURALGAS (MCX)": {"root": "NATURALGAS", "fut": "MCX:NATURALGAS1!", "step": 5, "lot": 1250, "fallback_prefix": "MCX:NATURALGASZ2026"},
 }
 
-# --- Auto-Discover Live Valid Option Expiries & Strikes from TradingView Search ---
-@st.cache_data(ttl=3600)
-def discover_tv_mcx_options(root_symbol: str):
-    """Query TradingView symbol search to get real active option expiries and strike step."""
-    found_exps = set()
-    found_strikes = []
-    try:
-        url = f"https://symbol-search.tradingview.com/symbol_search/v3/?text={root_symbol}&hl=0&exchange=MCX&lang=en&search_type=undefined&domain=production&sort_by_country=IN"
-        resp = requests.get(
-            url,
-            headers={"Origin": "https://www.tradingview.com", "User-Agent": "Mozilla/5.0"},
-            timeout=8,
-        )
-        data = resp.json()
-        items = data.get("symbols", []) if isinstance(data, dict) else data
-        pat = re.compile(rf"^{re.escape(root_symbol)}(\d{{6}})([CP])(\d+(?:\.\d+)?)$")
-        for it in items:
-            sym = str(it.get("symbol", "")).replace("<em>", "").replace("</em>", "")
-            m = pat.match(sym)
-            if m:
-                found_exps.add(m.group(1))
-                found_strikes.append(float(m.group(3)))
-    except Exception:
-        pass
+# --- Auto-Discover Exact MCX Option Ticker Prefixes & Strikes from TradingView Search ---
+@st.cache_data(ttl=1800)
+def discover_tv_mcx_prefixes(root_symbol: str, approx_price: float = 0.0):
+    """
+    Queries TradingView symbol search and extracts the exact option contract prefixes
+    (e.g. 'MCX:GOLDG2027', 'MCX:GOLD270127', etc.) and strike intervals.
+    """
+    prefixes = {}
+    strikes_found = []
+    raw_matches = []
 
-    sorted_exps = sorted(found_exps)
-    exp_dict = {}
-    for code in sorted_exps:
-        try:
-            dt = datetime.datetime.strptime(code, "%y%m%d")
-            exp_dict[f"{dt.strftime('%d-%b-%Y')} ({code})"] = code
-        except Exception:
-            exp_dict[code] = code
+    queries = [f"MCX:{root_symbol}", root_symbol]
+    if approx_price > 0:
+        hint = int(round(approx_price / 100) * 100) if approx_price > 1000 else int(round(approx_price))
+        queries.append(f"{root_symbol} {hint}")
 
-    # Infer actual strike step from discovered strikes
+    # Matches any prefix ending before C/P + strike digits (e.g., GOLDG2027C125000 or GOLD270125C125000)
+    pat = re.compile(rf"^({re.escape(root_symbol)}[A-Z0-9]+?)([CP])(\d+(?:\.\d+)?)$")
+
+    for q_text in queries:
+        for s_type in ("options", "undefined"):
+            try:
+                url = (
+                    f"https://symbol-search.tradingview.com/symbol_search/v3/"
+                    f"?text={requests.utils.quote(q_text)}&hl=0&exchange=MCX&lang=en&search_type={s_type}&domain=production"
+                )
+                resp = requests.get(
+                    url,
+                    headers={"Origin": "https://www.tradingview.com", "User-Agent": "Mozilla/5.0"},
+                    timeout=8,
+                )
+                data = resp.json()
+                items = data.get("symbols", []) if isinstance(data, dict) else data
+                for it in items:
+                    sym = str(it.get("symbol", "")).replace("<em>", "").replace("</em>", "")
+                    desc = str(it.get("description", "")).replace("<em>", "").replace("</em>", "")
+                    m = pat.match(sym)
+                    if m:
+                        pref = f"MCX:{m.group(1)}"
+                        label = f"{pref} ({desc})" if desc else pref
+                        prefixes[pref] = label
+                        strikes_found.append(float(m.group(3)))
+                        if len(raw_matches) < 6:
+                            raw_matches.append(f"MCX:{sym}")
+            except Exception:
+                pass
+
     inferred_step = None
-    uniq_s = sorted(set(found_strikes))
+    uniq_s = sorted(set(strikes_found))
     if len(uniq_s) >= 2:
         diffs = [round(uniq_s[i + 1] - uniq_s[i], 2) for i in range(len(uniq_s) - 1) if (uniq_s[i + 1] - uniq_s[i]) > 0]
         if diffs:
             inferred_step = int(min(diffs)) if min(diffs).is_integer() else min(diffs)
 
-    return exp_dict, inferred_step
+    return prefixes, inferred_step, raw_matches
 
 DELTA_INSTRUMENTS = {
     "NIFTY": {"source": "NSE", "sym": "NIFTY", "root": "NIFTY", "step": 50, "lot": 65, "tv_ref": "NSE:NIFTY1!", "tv_opt": "NSE:NIFTY", "exp_map": NSE_INDICES["NIFTY"]["exp_map"]},
     "BANKNIFTY": {"source": "NSE", "sym": "BANKNIFTY", "root": "BANKNIFTY", "step": 100, "lot": 30, "tv_ref": "NSE:BANKNIFTY1!", "tv_opt": "NSE:BANKNIFTY", "exp_map": NSE_INDICES["BANKNIFTY"]["exp_map"]},
     "FINNIFTY": {"source": "NSE", "sym": "FINNIFTY", "root": "FINNIFTY", "step": 50, "lot": 65, "tv_ref": "NSE:FINNIFTY1!", "tv_opt": "NSE:FINNIFTY", "exp_map": NSE_INDICES["FINNIFTY"]["exp_map"]},
-    "GOLD": {"source": "MCX", "sym": "GOLD", "root": "GOLD", "step": 1000, "lot": 100, "tv_ref": "MCX:GOLD1!", "tv_opt": "MCX:GOLD", "exp_map": {"27-Jan-2027 (270127)": "270127", "24-Feb-2027 (270224)": "270224"}},
-    "GOLDM": {"source": "MCX", "sym": "GOLDM", "root": "GOLDM", "step": 500, "lot": 10, "tv_ref": "MCX:GOLDM1!", "tv_opt": "MCX:GOLDM", "exp_map": {"27-Jan-2027 (270127)": "270127", "24-Feb-2027 (270224)": "270224"}},
-    "SILVER": {"source": "MCX", "sym": "SILVER", "root": "SILVER", "step": 1000, "lot": 30, "tv_ref": "MCX:SILVER1!", "tv_opt": "MCX:SILVER", "exp_map": {"24-Feb-2027 (270224)": "270224"}},
-    "SILVERM": {"source": "MCX", "sym": "SILVERM", "root": "SILVERM", "step": 1000, "lot": 5, "tv_ref": "MCX:SILVERM1!", "tv_opt": "MCX:SILVERM", "exp_map": {"24-Feb-2027 (270224)": "270224"}},
-    "CRUDEOIL": {"source": "MCX", "sym": "CRUDEOIL", "root": "CRUDEOIL", "step": 50, "lot": 100, "tv_ref": "MCX:CRUDEOIL1!", "tv_opt": "MCX:CRUDEOIL", "exp_map": {"16-Dec-2026 (261216)": "261216", "15-Jan-2027 (270115)": "270115"}},
-    "NATURALGAS": {"source": "MCX", "sym": "NATURALGAS", "root": "NATURALGAS", "step": 5, "lot": 1250, "tv_ref": "MCX:NATURALGAS1!", "tv_opt": "MCX:NATURALGAS", "exp_map": {"23-Dec-2026 (261223)": "261223", "25-Jan-2027 (270125)": "270125"}},
+    "GOLD": {"source": "MCX", "sym": "GOLD", "root": "GOLD", "step": 1000, "lot": 100, "tv_ref": "MCX:GOLD1!", "tv_opt": "MCX:GOLDG2027", "exp_map": {"MCX:GOLDG2027": "MCX:GOLDG2027"}},
+    "GOLDM": {"source": "MCX", "sym": "GOLDM", "root": "GOLDM", "step": 500, "lot": 10, "tv_ref": "MCX:GOLDM1!", "tv_opt": "MCX:GOLDMZ2026", "exp_map": {"MCX:GOLDMZ2026": "MCX:GOLDMZ2026"}},
+    "SILVER": {"source": "MCX", "sym": "SILVER", "root": "SILVER", "step": 1000, "lot": 30, "tv_ref": "MCX:SILVER1!", "tv_opt": "MCX:SILVERH2027", "exp_map": {"MCX:SILVERH2027": "MCX:SILVERH2027"}},
+    "SILVERM": {"source": "MCX", "sym": "SILVERM", "root": "SILVERM", "step": 1000, "lot": 5, "tv_ref": "MCX:SILVERM1!", "tv_opt": "MCX:SILVERMG2027", "exp_map": {"MCX:SILVERMG2027": "MCX:SILVERMG2027"}},
+    "CRUDEOIL": {"source": "MCX", "sym": "CRUDEOIL", "root": "CRUDEOIL", "step": 50, "lot": 100, "tv_ref": "MCX:CRUDEOIL1!", "tv_opt": "MCX:CRUDEOILZ2026", "exp_map": {"MCX:CRUDEOILZ2026": "MCX:CRUDEOILZ2026"}},
+    "NATURALGAS": {"source": "MCX", "sym": "NATURALGAS", "root": "NATURALGAS", "step": 5, "lot": 1250, "tv_ref": "MCX:NATURALGAS1!", "tv_opt": "MCX:NATURALGASZ2026", "exp_map": {"MCX:NATURALGASZ2026": "MCX:NATURALGASZ2026"}},
 }
 
 def nse_date_to_yymmdd(date_str: str) -> str:
@@ -260,7 +272,7 @@ def get_tv_store(session_id: str = ""):
         return "qs_" + "".join(random.choices(string.ascii_lowercase + string.digits, k=12))
 
     def send_msg(ws, func, args):
-        payload = json.dumps({"m": func, "p": args})
+        payload = json.dumps({"m": func, "p": args}, separators=(",", ":"))
         ws.send(f"~m~{len(payload)}~m~{payload}")
 
     def worker():
@@ -348,7 +360,7 @@ def ensure_tv_subscriptions(store, tickers):
     missing = [t for t in valid if t not in store["subscribed"]]
     if missing:
         try:
-            payload = json.dumps({"m": "quote_add_symbols", "p": [sess] + missing})
+            payload = json.dumps({"m": "quote_add_symbols", "p": [sess] + missing}, separators=(",", ":"))
             ws.send(f"~m~{len(payload)}~m~{payload}")
             store["subscribed"].update(missing)
         except Exception:
@@ -539,20 +551,27 @@ if "NSE Live" in terminal_view:
 # --- VIEW 2: MCX Live ---
 elif "MCX Live" in terminal_view:
     tv_store = get_tv_store(tv_session_input)
-    c1, c2, c3 = st.columns([1.2, 1.3, 0.8])
+    c1, c2, c3, c4 = st.columns([1.1, 1.3, 1.1, 0.7])
     with c1:
         mcx_name = st.selectbox("Symbol (MCX Commodity)", list(MCX_COMMODITIES.keys()), index=0)
     cfg = MCX_COMMODITIES[mcx_name]
 
-    # Auto-discover valid option expiries and strike step from TradingView Search
-    disc_exps, disc_step = discover_tv_mcx_options(cfg["root"])
-    if not disc_exps:
-        disc_exps = {"27-Jan-2027 (270127)": "270127", "24-Feb-2027 (270224)": "270224", "16-Dec-2026 (261216)": "261216"}
+    q_fut_hint = tv_store["quotes"].get(cfg["fut"], {}).get("lp") or 0
+    disc_prefixes, disc_step, raw_matches = discover_tv_mcx_prefixes(cfg["root"], float(q_fut_hint))
+    if not disc_prefixes:
+        disc_prefixes = {cfg["fallback_prefix"]: f"{cfg['fallback_prefix']} (Default)"}
 
     with c2:
-        mcx_exp_label = st.selectbox("Option Expiry (Active Contracts)", list(disc_exps.keys()), index=0, key=f"mcx_exp_{mcx_name}")
-        opt_code = disc_exps[mcx_exp_label]
+        sel_prefix = st.selectbox(
+            "Discovered Option Contract",
+            list(disc_prefixes.keys()),
+            format_func=lambda k: disc_prefixes[k],
+            index=0,
+            key=f"mcx_pref_dd_{mcx_name}",
+        )
     with c3:
+        opt_prefix = st.text_input("Option Ticker Prefix (Editable)", value=sel_prefix, key=f"mcx_pref_txt_{mcx_name}_{sel_prefix}")
+    with c4:
         default_step = disc_step or cfg["step"]
         step_val = st.number_input("Strike Step", min_value=1, value=int(default_step), step=50, key=f"mcx_step_{mcx_name}")
 
@@ -566,19 +585,21 @@ elif "MCX Live" in terminal_view:
         atm = int(round(float(fut_lp) / step_val) * step_val) if fut_lp else 0
 
         target_strikes = [atm + (i * step_val) for i in range(-strike_cnt, strike_cnt + 1)] if atm else []
-        opt_tickers = [f"{cfg['opt_prefix']}{opt_code}{side}{s}" for s in target_strikes for side in ("C", "P")]
+        opt_tickers = [f"{opt_prefix}{side}{s}" for s in target_strikes for side in ("C", "P")]
         ensure_tv_subscriptions(tv_store, opt_tickers)
 
         ws_state = "🟢 Connected" if tv_store["connected"] else "🟡 Connecting..."
         st.markdown(
-            f'<div class="terminal-banner">🥇 {mcx_name} ({mcx_exp_label}) &nbsp;|&nbsp; {tv_store["auth_status"]} ({ws_state}) &nbsp;|&nbsp; SYNC: {now_str}</div>',
+            f'<div class="terminal-banner">🥇 {mcx_name} ({opt_prefix}) &nbsp;|&nbsp; {tv_store["auth_status"]} ({ws_state}) &nbsp;|&nbsp; SYNC: {now_str}</div>',
             unsafe_allow_html=True,
         )
 
-        # Warn if TradingView rejected the option ticker format
+        if raw_matches:
+            st.caption(f"TradingView Search Matches: `{', '.join(raw_matches[:4])}`")
+
         invalid_sample = [t for t in opt_tickers if t in tv_store["invalid"]]
         if invalid_sample and len(invalid_sample) == len(opt_tickers):
-            st.warning(f"No option contracts found for `{invalid_sample[0]}`. Try another **Option Expiry** or adjust **Strike Step** (e.g., `1000` for GOLD, `500` for GOLDM).")
+            st.warning(f"TradingView rejected `{invalid_sample[0]}`. Paste the exact option ticker prefix from TradingView (e.g., `MCX:GOLDG2027` or `MCX:GOLD270125`) into **Option Ticker Prefix** above.")
 
         m1, m2, m3, m4 = st.columns(4)
         m1.metric(
@@ -593,8 +614,8 @@ elif "MCX Live" in terminal_view:
         if target_strikes:
             rows = []
             for s in target_strikes:
-                ce = tv_store["quotes"].get(f"{cfg['opt_prefix']}{opt_code}C{s}", {})
-                pe = tv_store["quotes"].get(f"{cfg['opt_prefix']}{opt_code}P{s}", {})
+                ce = tv_store["quotes"].get(f"{opt_prefix}C{s}", {})
+                pe = tv_store["quotes"].get(f"{opt_prefix}P{s}", {})
                 rows.append({
                     "CE HIGH": ce.get("high_price", 0.0), "CE LOW": ce.get("low_price", 0.0),
                     "CE VOL": ce.get("volume", 0), "CE CHG": ce.get("ch", 0.0),
@@ -697,20 +718,23 @@ else:
         exp_options = nse_live_data["expiries"]
         disc_step = None
     elif inst_cfg["source"] == "MCX":
-        disc_exps, disc_step = discover_tv_mcx_options(inst_cfg["root"])
-        exp_options = list(disc_exps.keys()) if disc_exps else list(inst_cfg["exp_map"].keys())
-        inst_cfg["exp_map"].update(disc_exps)
+        q_hint = tv_store["quotes"].get(inst_cfg["tv_ref"], {}).get("lp") or 0
+        disc_prefixes, disc_step, _ = discover_tv_mcx_prefixes(inst_cfg["root"], float(q_hint))
+        exp_options = list(disc_prefixes.keys()) if disc_prefixes else list(inst_cfg["exp_map"].keys())
+        inst_cfg["exp_map"].update(disc_prefixes)
     else:
         exp_options = list(inst_cfg["exp_map"].keys())
         disc_step = None
 
     with h2:
-        delta_exp_label = st.selectbox("EXPIRY", exp_options, index=0, key=f"delta_exp_dd_{delta_sym}")
+        delta_exp_label = st.selectbox("EXPIRY / CONTRACT", exp_options, index=0, key=f"delta_exp_dd_{delta_sym}")
 
-    if delta_exp_label in inst_cfg["exp_map"]:
-        tv_exp_code = inst_cfg["exp_map"][delta_exp_label]
+    if inst_cfg["source"] == "MCX":
+        active_mcx_prefix = delta_exp_label if delta_exp_label.startswith("MCX:") else inst_cfg["tv_opt"]
+        tv_exp_code = ""
     else:
-        tv_exp_code = nse_date_to_yymmdd(delta_exp_label)
+        active_mcx_prefix = ""
+        tv_exp_code = inst_cfg["exp_map"].get(delta_exp_label) or nse_date_to_yymmdd(delta_exp_label)
 
     with h3:
         lot_size = st.number_input("LOT SIZE", min_value=1, value=int(inst_cfg["lot"]), step=1, key=f"delta_lot_{delta_sym}")
@@ -730,8 +754,10 @@ else:
                     prev = float(leg.get("previousClose") or ltp)
                     prices_out[s] = (prev, ltp)
                 return prices_out
+            tickers = [f"{inst_cfg['tv_opt']}{tv_exp_code}{side_type[0]}{int(round(float(s)))}" for s in strikes_list]
+        else:
+            tickers = [f"{active_mcx_prefix}{side_type[0]}{int(round(float(s)))}" for s in strikes_list]
 
-        tickers = [f"{inst_cfg['tv_opt']}{tv_exp_code}{side_type[0]}{int(round(float(s)))}" for s in strikes_list]
         ensure_tv_subscriptions(tv_store, tickers)
         for s, tkr in zip(strikes_list, tickers):
             q = tv_store["quotes"].get(tkr, {})
