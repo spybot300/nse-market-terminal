@@ -57,7 +57,7 @@ def check_password():
 if not check_password():
     st.stop()
 
-# --- Precision-Aligned Top-Bar, Row B/S Buttons & Compact Card CSS ---
+# --- Responsive Device Layout + Precision Terminal CSS ---
 st.markdown(
     """
     <style>
@@ -68,7 +68,7 @@ st.markdown(
         display: none !important;
     }
 
-    /* Main dark background & compact padding */
+    /* Main dark background & responsive container padding */
     .stApp {
         background-color: #0E1726;
         color: #E2E8F0;
@@ -86,6 +86,17 @@ st.markdown(
         align-items: center !important;
     }
 
+    /* Remove + / - stepper buttons from all st.number_input widgets */
+    div[data-testid="stNumberInput"] button[aria-label="Increment value"],
+    div[data-testid="stNumberInput"] button[aria-label="Decrement value"],
+    div[data-testid="stNumberInput"] div[data-testid="stNumberInputStepDown"],
+    div[data-testid="stNumberInput"] div[data-testid="stNumberInputStepUp"] {
+        display: none !important;
+    }
+    div[data-testid="stNumberInput"] input {
+        text-align: right;
+    }
+
     /* Top Header Brand Title */
     .brand-title {
         font-size: 1.05rem;
@@ -98,7 +109,7 @@ st.markdown(
         white-space: nowrap;
     }
 
-    /* Flat Borderless Top Navigation Tabs (Inactive = Clean Grey, No Underline) */
+    /* Flat Borderless Top Navigation Tabs */
     div[class*="st-key-top_tab_"] button {
         background: transparent !important;
         border: none !important;
@@ -120,7 +131,7 @@ st.markdown(
         background: transparent !important;
     }
 
-    /* ONLY the single column containing .active-tab-marker gets the Gold Underline */
+    /* Active Tab Gold Underline */
     div[data-testid="stColumn"]:has(.active-tab-marker) div[class*="st-key-top_tab_"] button {
         color: #F59E0B !important;
         border-bottom: 3px solid #F59E0B !important;
@@ -360,6 +371,67 @@ st.markdown(
         margin: 8px 0;
         font-size: 0.86rem;
     }
+
+    /* --- AUTO RESOLUTION: TABLET (<= 1199px) --- */
+    @media (max-width: 1199px) {
+        .block-container {
+            padding-left: 1.0rem !important;
+            padding-right: 1.0rem !important;
+        }
+        div[data-testid="stMetricValue"] {
+            font-size: 1.12rem !important;
+        }
+    }
+
+    /* --- AUTO RESOLUTION: MOBILE VIEWPORTS (<= 768px) --- */
+    @media (max-width: 768px) {
+        .block-container {
+            padding-top: 0.65rem !important;
+            padding-bottom: 2.5rem !important;
+            padding-left: 0.65rem !important;
+            padding-right: 0.65rem !important;
+        }
+        .brand-title {
+            font-size: 0.92rem;
+            height: 34px;
+        }
+        div[class*="st-key-top_tab_"] button {
+            font-size: 0.78rem !important;
+            height: 34px !important;
+            min-height: 34px !important;
+        }
+        .status-pill {
+            height: 34px;
+            font-size: 0.74rem;
+            padding: 0 7px;
+        }
+        div[data-testid="stMetric"] {
+            height: 82px !important;
+            min-height: 82px !important;
+            padding: 8px 10px;
+        }
+        div[data-testid="stMetricValue"] {
+            font-size: 1.0rem !important;
+        }
+        .summary-card {
+            height: 48px;
+            padding: 4px 8px;
+        }
+        .summary-card-val {
+            font-size: 0.92rem;
+        }
+        .ladder-strike-cell, .ladder-strike-atm, .ladder-val-cell {
+            height: 28px;
+            font-size: 0.76rem;
+            padding: 0 5px;
+        }
+        div[class*="st-key-btn_buy_"] button,
+        div[class*="st-key-btn_sell_"] button {
+            height: 28px !important;
+            min-height: 28px !important;
+            font-size: 0.72rem !important;
+        }
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -463,7 +535,6 @@ def discover_tv_mcx_prefixes(root_symbol: str, approx_price: float = 0.0):
                     m = pat.match(sym)
                     if m:
                         pref = f"MCX:{m.group(1)}"
-                        # Skip expired 2025 or early-2026 contracts if 2027/active contracts exist
                         if "2025" in pref:
                             continue
                         label = f"{pref} ({desc})" if desc else pref
@@ -622,7 +693,6 @@ def ensure_tv_subscriptions(store, tickers):
     ws = store.get("ws")
     sess = store.get("session")
 
-    # Watchdog: if socket looks connected but hasn't received any packet/heartbeat in >25s, force close to trigger immediate reconnect
     if ws and store.get("connected") and store.get("last_tick_ts", 0) > 0:
         if (time.time() - store["last_tick_ts"]) > 25:
             try:
@@ -639,7 +709,6 @@ def ensure_tv_subscriptions(store, tickers):
     missing = [t for t in valid if t not in store["subscribed"]]
     if missing:
         try:
-            # Send in chunks of 30 symbols so TradingView never drops large subscription frames
             for i in range(0, len(missing), 30):
                 chunk = missing[i:i + 30]
                 payload = json.dumps({"m": "quote_add_symbols", "p": [sess] + chunk}, separators=(",", ":"))
@@ -847,6 +916,9 @@ def record_orderbook_entry(
         "Status": "EXECUTED",
     }
     st.session_state["orderbook"].insert(0, entry)
+    if symbol in DELTA_INSTRUMENTS:
+        st.session_state["last_traded_sym"] = symbol
+        st.session_state["last_traded_exp"] = expiry
 
 def get_live_option_ltp(symbol: str, expiry_label: str, strike: int, opt_type: str) -> float:
     inst_cfg = DELTA_INSTRUMENTS.get(symbol)
@@ -1087,6 +1159,29 @@ def collect_all_open_positions():
                 })
 
     return pd.DataFrame(open_rows), round(total_open_mtm, 2), round(total_used_margin, 2)
+
+def resolve_preferred_delta_target():
+    """Returns (preferred_symbol, preferred_expiry) based on open trades or last traded symbol."""
+    open_df, _, _ = collect_all_open_positions()
+    last_sym = st.session_state.get("last_traded_sym")
+    last_exp = st.session_state.get("last_traded_exp")
+
+    if not open_df.empty:
+        if last_sym and not open_df[open_df["Symbol"] == last_sym].empty:
+            match_rows = open_df[open_df["Symbol"] == last_sym]
+            return str(last_sym), str(match_rows.iloc[0]["Expiry"])
+        first_open = open_df.iloc[0]
+        return str(first_open["Symbol"]), str(first_open["Expiry"])
+
+    if last_sym in DELTA_INSTRUMENTS:
+        return str(last_sym), str(last_exp or "")
+
+    saved_sym = st.session_state.get("saved_delta_sym")
+    saved_exp = st.session_state.get("saved_delta_exp")
+    if saved_sym in DELTA_INSTRUMENTS:
+        return str(saved_sym), str(saved_exp or "")
+
+    return "NIFTY", ""
 
 # --- Session State Init ---
 if "active_tab" not in st.session_state:
@@ -1697,13 +1792,22 @@ elif active_tab == "MCX Watchlist":
     render_mcx_watchlist()
 
 # =====================================================================
-# VIEW 4: DELTA CALCULATION (Isolated Single-Leg Execution + Zero-Blink)
+# VIEW 4: DELTA CALCULATION (Auto-Restores Open Symbol + No Stepper)
 # =====================================================================
 elif active_tab == "Delta Calculation":
+    pref_sym, pref_exp = resolve_preferred_delta_target()
+    sym_keys = list(DELTA_INSTRUMENTS.keys())
+
+    # Seed durable widget state before rendering so open/active symbol is selected automatically
+    if "delta_sym_dd" not in st.session_state:
+        st.session_state["delta_sym_dd"] = pref_sym if pref_sym in sym_keys else sym_keys[0]
+    elif pref_sym in sym_keys and st.session_state.get("last_traded_sym") == pref_sym:
+        st.session_state["delta_sym_dd"] = pref_sym
+
     with ctrl5:
         d_col1, d_col2, d_col3 = st.columns([1.0, 1.3, 0.7], vertical_alignment="bottom")
         with d_col1:
-            delta_sym = st.selectbox("Symbol", list(DELTA_INSTRUMENTS.keys()), index=0, key="delta_sym_dd")
+            delta_sym = st.selectbox("Symbol", sym_keys, key="delta_sym_dd")
         inst_cfg = DELTA_INSTRUMENTS[delta_sym]
 
         nse_live_data = fetch_nse_api_chain(inst_cfg["sym"], "AUTO") if inst_cfg["source"] == "NSE" else {"ok": False}
@@ -1720,10 +1824,18 @@ elif active_tab == "Delta Calculation":
             exp_options = list(inst_cfg["exp_map"].keys())
             disc_step = None
 
+        exp_dd_key = f"delta_exp_dd_{delta_sym}"
+        target_exp = pref_exp if (pref_sym == delta_sym and pref_exp in exp_options) else (st.session_state.get("saved_delta_exp") if (st.session_state.get("saved_delta_sym") == delta_sym and st.session_state.get("saved_delta_exp") in exp_options) else exp_options[0])
+        if exp_dd_key not in st.session_state and target_exp in exp_options:
+            st.session_state[exp_dd_key] = target_exp
+
         with d_col2:
-            delta_exp_label = st.selectbox("Expiry / Contract", exp_options, index=0, key=f"delta_exp_dd_{delta_sym}")
+            delta_exp_label = st.selectbox("Expiry / Contract", exp_options, key=exp_dd_key)
         with d_col3:
             lot_size = st.number_input("Lot Size", min_value=1, value=int(inst_cfg["lot"]), step=1, key=f"delta_lot_{delta_sym}")
+
+    st.session_state["saved_delta_sym"] = delta_sym
+    st.session_state["saved_delta_exp"] = delta_exp_label
 
     if inst_cfg["source"] == "MCX":
         active_mcx_prefix = delta_exp_label if delta_exp_label.startswith("MCX:") else inst_cfg["tv_opt"]
@@ -2202,7 +2314,6 @@ else:
         net_equity = round(start_cap + net_mtm_total, 2)
         avail_margin = round(max(0.0, net_equity - total_used_margin), 2)
 
-        # --- Top Paper Wallet & Live MTM Summary Strip (6 Equal Cards) ---
         om1, om2, om3, om4, om5, om6 = st.columns(6)
         om1.metric("NET PAPER EQUITY", f"₹{net_equity:,.2f}", f"Cap ₹{start_cap:,.0f}")
         om2.metric("AVAILABLE MARGIN", f"₹{avail_margin:,.2f}")
@@ -2211,7 +2322,6 @@ else:
         om5.metric("REALIZED P&L", f"₹{realized_total:+,.2f}")
         om6.metric("NET MTM P&L", f"₹{net_mtm_total:+,.2f}")
 
-        # --- SECTION 1 (TOP): OPEN POSITIONS ---
         hdr_l, hdr_r = st.columns([3.5, 1.0], vertical_alignment="center")
         with hdr_l:
             st.markdown(f"#### 🟢 Open Positions ({len(open_pos_df)})")
@@ -2282,7 +2392,6 @@ else:
                 height=open_h,
             )
 
-        # --- SECTION 2: PENDING LIMIT / STOP ORDERS ---
         pend_list = st.session_state.get("pending_orders", [])
         if pend_list:
             st.markdown(f"#### ⏳ Pending Limit / Stop Orders ({len(pend_list)})")
@@ -2293,7 +2402,6 @@ else:
                 st.session_state["pending_orders"] = []
                 st.rerun(scope="app")
 
-        # --- SECTION 3: EXECUTED ORDER HISTORY ---
         st.markdown(f"#### 📜 Executed Orderbook ({len(filtered_ob)})")
 
         with st.expander("➕ Log Manual Order Entry", expanded=False):
