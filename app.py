@@ -188,6 +188,17 @@ st.markdown(
         background-color: #B91C1C !important;
     }
 
+    /* Exit All Square-Off Button Inside Place Order Modal */
+    div[class*="st-key-tkt_exit_all_"] button {
+        background-color: #B45309 !important;
+        border: 1.5px solid #F59E0B !important;
+        color: #FFFFFF !important;
+        font-weight: 800 !important;
+    }
+    div[class*="st-key-tkt_exit_all_"] button:hover {
+        background-color: #92400E !important;
+    }
+
     /* Strike Cell Pill inside Combined Ladder */
     .ladder-strike-cell {
         background-color: #1B2A4A;
@@ -662,17 +673,23 @@ def calculate_max_pain(strikes_map):
             min_loss, best_strike = loss, exp_price
     return best_strike
 
-# --- Sync Helper: Keep Widget Keys Aligned with DataFrame State ---
-def sync_ladder_widget_keys(state_key: str, df: pd.DataFrame):
+# --- Safe Queue-Based Widget Sync Helper (Avoids StreamlitWidgetAlreadyInstantiatedError) ---
+def queue_ladder_widget_sync(state_key: str, df: pd.DataFrame):
+    pending = st.session_state.setdefault("pending_widget_sync", {})
     for _, r in df.iterrows():
         if pd.notna(r["STRIKE"]):
             s_int = int(round(float(r["STRIKE"])))
-            st.session_state[f"inp_ceq_{state_key}_{s_int}"] = int(r["CE Qty"] or 0)
-            st.session_state[f"inp_cee_{state_key}_{s_int}"] = float(r["CE Entry"] or 0.0)
-            st.session_state[f"inp_peq_{state_key}_{s_int}"] = int(r["PE Qty"] or 0)
-            st.session_state[f"inp_pee_{state_key}_{s_int}"] = float(r["PE Entry"] or 0.0)
+            pending[f"inp_ceq_{state_key}_{s_int}"] = int(r["CE Qty"] or 0)
+            pending[f"inp_cee_{state_key}_{s_int}"] = float(r["CE Entry"] or 0.0)
+            pending[f"inp_peq_{state_key}_{s_int}"] = int(r["PE Qty"] or 0)
+            pending[f"inp_pee_{state_key}_{s_int}"] = float(r["PE Entry"] or 0.0)
 
-# --- Auto-Lock, Weighted Average Entry & Orderbook Logging Engine ---
+def flush_pending_widget_sync():
+    pending = st.session_state.pop("pending_widget_sync", {})
+    for w_key, w_val in pending.items():
+        st.session_state[w_key] = w_val
+
+# --- Auto-Lock, Weighted Average Entry, Realized P&L & Orderbook Logging Engine ---
 def classify_order_transition(prev_qty: int, new_qty: int):
     prev_q = int(prev_qty)
     new_q = int(new_qty)
@@ -694,6 +711,28 @@ def classify_order_transition(prev_qty: int, new_qty: int):
     else:
         tag = "PARTIAL EXIT"
     return side, lots, tag
+
+def compute_realized_pnl_for_transition(prev_qty: int, prev_entry: float, new_qty: int, exec_price: float, lot_size: int) -> float:
+    """Calculates booked Realized P&L when reducing, closing, or flipping an existing position."""
+    prev_q = int(prev_qty)
+    new_q = int(new_qty)
+    p_ent = float(prev_entry or 0.0)
+    px = float(exec_price or 0.0)
+    if prev_q == 0 or p_ent <= 0 or px <= 0:
+        return 0.0
+
+    # Direction flip closes all prev_q lots first
+    if (prev_q > 0 and new_q < 0) or (prev_q < 0 and new_q > 0):
+        closed_lots = abs(prev_q)
+    elif abs(new_q) < abs(prev_q):
+        closed_lots = abs(prev_q) - abs(new_q)
+    else:
+        return 0.0
+
+    if prev_q > 0:
+        return round((px - p_ent) * closed_lots * int(lot_size), 2)
+    else:
+        return round((p_ent - px) * closed_lots * int(lot_size), 2)
 
 def compute_updated_avg_entry(prev_qty: int, prev_entry: float, new_qty: int, edited_entry: float, exec_price: float) -> float:
     prev_q = int(prev_qty)
@@ -748,6 +787,7 @@ def record_orderbook_entry(
     lot_size: int,
     price: float,
     tag: str,
+    realized_pnl: float = 0.0,
     sl_price: float = 0.0,
     tp_price: float = 0.0,
 ):
@@ -774,11 +814,35 @@ def record_orderbook_entry(
         "Total Qty": int(lots) * int(lot_size),
         "Price": round(float(price), 2),
         "Value (₹)": round(float(price) * int(lots) * int(lot_size), 2),
+        "Realized P&L": round(float(realized_pnl), 2),
         "SL / TP": sl_tp_str,
         "Tag": tag,
         "Status": "EXECUTED",
     }
     st.session_state["orderbook"].insert(0, entry)
+
+# --- Live LTP Lookup Helper for Orderbook MTM ---
+def get_live_option_ltp(symbol: str, expiry_label: str, strike: int, opt_type: str) -> float:
+    inst_cfg = DELTA_INSTRUMENTS.get(symbol)
+    if not inst_cfg:
+        return 0.0
+    s_int = int(round(float(strike)))
+    if inst_cfg["source"] == "NSE":
+        chain = fetch_nse_api_chain(inst_cfg["sym"], expiry_label)
+        if chain.get("ok"):
+            leg = chain["strikes_map"].get(s_int, {}).get(opt_type, {})
+            lp = float(leg.get("lastPrice") or 0.0)
+            if lp > 0:
+                return lp
+        tv_exp = inst_cfg["exp_map"].get(expiry_label) or nse_date_to_yymmdd(expiry_label)
+        tkr = f"{inst_cfg['tv_opt']}{tv_exp}{opt_type[0]}{s_int}"
+    else:
+        pref = expiry_label if expiry_label.startswith("MCX:") else inst_cfg["tv_opt"]
+        tkr = f"{pref}{opt_type[0]}{s_int}"
+
+    ensure_tv_subscriptions(tv_store, [tkr])
+    q = tv_store["quotes"].get(tkr, {})
+    return float(q.get("lp") or q.get("prev_close_price") or 0.0)
 
 # --- Session State Init ---
 if "active_tab" not in st.session_state:
@@ -801,7 +865,7 @@ if "tv_session_val" not in st.session_state:
 tv_store = get_tv_store(st.session_state["tv_session_val"])
 
 # =====================================================================
-# TRADINGVIEW-STYLE ORDER TICKET MODAL (Zero-Blink + Instant Qty Sync)
+# TRADINGVIEW-STYLE ORDER TICKET MODAL (With Auto Square-Off "Exit All")
 # =====================================================================
 def close_order_ticket():
     st.session_state["order_ticket"] = None
@@ -824,6 +888,66 @@ def show_order_ticket_modal():
     cur_entry = float(tkt["cur_entry"])
 
     st.markdown(f"### {sym} {strike:,} {opt_type} &nbsp;·&nbsp; `{exp}`")
+
+    # Show current open position banner + instant 1-click "Exit All" square-off button if position != 0
+    if cur_signed_qty != 0:
+        pos_dir = "LONG (BUY)" if cur_signed_qty > 0 else "SHORT (SELL)"
+        sq_side = "SELL" if cur_signed_qty > 0 else "BUY"
+        sq_lots = abs(cur_signed_qty)
+        open_mtm = (live_ltp - cur_entry) * cur_signed_qty * lot_sz if (live_ltp > 0 and cur_entry > 0) else 0.0
+
+        st.markdown(
+            f'<div class="ticket-info-box" style="border-color:#F59E0B;">'
+            f'<div style="display:flex;justify-content:space-between;"><span>Open Position:</span><b>{cur_signed_qty:+d} Lots ({pos_dir}) @ ₹{cur_entry:,.2f}</b></div>'
+            f'<div style="display:flex;justify-content:space-between;"><span>Live Open MTM:</span><b style="color:{"#4ADE80" if open_mtm >= 0 else "#F87171"};">₹{open_mtm:+,.2f}</b></div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+
+        if st.button(
+            f"🛑 EXIT ALL — Auto {sq_side} +{sq_lots} Lots @ Market (Square Off → 0)",
+            key=f"tkt_exit_all_{tkt_id}",
+            width="stretch",
+        ):
+            sq_px = live_ltp if live_ltp > 0 else cur_entry
+            realized = compute_realized_pnl_for_transition(cur_signed_qty, cur_entry, 0, sq_px, lot_sz)
+
+            df_target = st.session_state[state_key].copy()
+            qty_col = "CE Qty" if opt_type == "CE" else "PE Qty"
+            ent_col = "CE Entry" if opt_type == "CE" else "PE Entry"
+            for idx, r in df_target.iterrows():
+                if pd.notna(r["STRIKE"]) and int(round(float(r["STRIKE"]))) == strike:
+                    df_target.at[idx, qty_col] = 0
+                    df_target.at[idx, ent_col] = 0.0
+                    break
+            st.session_state[state_key] = df_target
+
+            pending = st.session_state.setdefault("pending_widget_sync", {})
+            if opt_type == "CE":
+                pending[f"inp_ceq_{state_key}_{strike}"] = 0
+                pending[f"inp_cee_{state_key}_{strike}"] = 0.0
+            else:
+                pending[f"inp_peq_{state_key}_{strike}"] = 0
+                pending[f"inp_pee_{state_key}_{strike}"] = 0.0
+
+            record_orderbook_entry(
+                symbol=sym,
+                expiry=exp,
+                strike=strike,
+                opt_type=opt_type,
+                action=sq_side,
+                order_type="EXIT ALL (MKT)",
+                lots=int(sq_lots),
+                lot_size=lot_sz,
+                price=float(sq_px),
+                tag="FULL EXIT",
+                realized_pnl=realized,
+            )
+            st.session_state["order_ticket"] = None
+            st.toast(f"Squared Off ({sq_side} {sq_lots} Lots @ ₹{sq_px:.2f}) | Realized P&L: ₹{realized:+,.2f}", icon="🛑")
+            st.rerun(scope="app")
+
+        st.markdown("---")
 
     side_state_key = f"tkt_side_{tkt_id}"
     if side_state_key not in st.session_state:
@@ -870,6 +994,7 @@ def show_order_ticket_modal():
     new_signed_qty = cur_signed_qty + delta_signed
     _, _, preview_tag = classify_order_transition(cur_signed_qty, new_signed_qty)
     preview_avg = compute_updated_avg_entry(cur_signed_qty, cur_entry, new_signed_qty, cur_entry, exec_px)
+    preview_realized = compute_realized_pnl_for_transition(cur_signed_qty, cur_entry, new_signed_qty, exec_px, lot_sz)
     trade_val = float(exec_px) * int(order_lots) * lot_sz
 
     st.markdown(
@@ -917,13 +1042,13 @@ def show_order_ticket_modal():
 
         st.session_state[state_key] = df_target
 
-        # Explicitly sync inline row widget keys so -Qty (Sell) or +Qty (Buy) appears immediately
+        pending = st.session_state.setdefault("pending_widget_sync", {})
         if opt_type == "CE":
-            st.session_state[f"inp_ceq_{state_key}_{strike}"] = int(new_signed_qty)
-            st.session_state[f"inp_cee_{state_key}_{strike}"] = float(preview_avg)
+            pending[f"inp_ceq_{state_key}_{strike}"] = int(new_signed_qty)
+            pending[f"inp_cee_{state_key}_{strike}"] = float(preview_avg)
         else:
-            st.session_state[f"inp_peq_{state_key}_{strike}"] = int(new_signed_qty)
-            st.session_state[f"inp_pee_{state_key}_{strike}"] = float(preview_avg)
+            pending[f"inp_peq_{state_key}_{strike}"] = int(new_signed_qty)
+            pending[f"inp_pee_{state_key}_{strike}"] = float(preview_avg)
 
         record_orderbook_entry(
             symbol=sym,
@@ -936,6 +1061,7 @@ def show_order_ticket_modal():
             lot_size=lot_sz,
             price=float(exec_px),
             tag=preview_tag or "ORDER",
+            realized_pnl=preview_realized,
             sl_price=float(sl_val),
             tp_price=float(tp_val),
         )
@@ -1320,7 +1446,7 @@ elif active_tab == "MCX Watchlist":
     render_mcx_watchlist()
 
 # =====================================================================
-# VIEW 4: DELTA CALCULATION (Zero-Blink Order Modal + Instant Sell/Buy Qty)
+# VIEW 4: DELTA CALCULATION (Zero-Blink Order Modal + Auto Exit All)
 # =====================================================================
 elif active_tab == "Delta Calculation":
     with ctrl5:
@@ -1434,7 +1560,7 @@ elif active_tab == "Delta Calculation":
             for s in strikes
         ])
         st.session_state[state_key] = init_df
-        sync_ladder_widget_keys(state_key, init_df)
+        queue_ladder_widget_sync(state_key, init_df)
 
     if clear_qty_btn:
         df_clr = st.session_state[state_key].copy()
@@ -1443,7 +1569,7 @@ elif active_tab == "Delta Calculation":
         df_clr["PE Qty"] = 0
         df_clr["PE Entry"] = 0.0
         st.session_state[state_key] = df_clr
-        sync_ladder_widget_keys(state_key, df_clr)
+        queue_ladder_widget_sync(state_key, df_clr)
         st.rerun()
 
     preset_full_key = f"{state_key}_{preset_slot}"
@@ -1471,7 +1597,7 @@ elif active_tab == "Delta Calculation":
                         if p_lp > 0:
                             restored_df.at[idx, "PE LTP"] = p_lp
             st.session_state[state_key] = restored_df
-            sync_ladder_widget_keys(state_key, restored_df)
+            queue_ladder_widget_sync(state_key, restored_df)
             st.toast(f"Loaded {preset_slot} (saved at {saved_obj['saved_at']})!", icon="📂")
             st.rerun()
         else:
@@ -1500,6 +1626,8 @@ elif active_tab == "Delta Calculation":
     # Live fragment pauses completely when Order Ticket modal is open so nothing blinks!
     @st.fragment(run_every=refresh_sec if (auto_stream and not modal_is_open) else None)
     def render_combined_delta_sheet():
+        flush_pending_widget_sync()
+
         now_str = datetime.datetime.now().strftime("%H:%M:%S")
         live_spot, live_atm = get_live_spot_and_atm(active_step)
         df_prev = st.session_state[state_key].copy()
@@ -1521,7 +1649,7 @@ elif active_tab == "Delta Calculation":
 
         st.caption(
             f"🟢 **Live LTP Auto-Sync Active** (`{now_str}`) • Spot: **{live_spot:,.2f}** • ATM Strike: **{live_atm:,}** "
-            f"(Click **B** / **S** for Order Ticket popup or edit **CE Qty** / **PE Qty** directly)"
+            f"(Click **B** / **S** for Order Ticket & **Exit All** or edit **CE Qty** / **PE Qty** directly)"
         )
 
         # Column Headers: [B | S] | CE Qty | CE Entry | CE LTP | STRIKE | PE LTP | PE Entry | PE Qty | [B | S]
@@ -1544,7 +1672,6 @@ elif active_tab == "Delta Calculation":
 
             rc = st.columns([0.42, 0.42, 0.85, 0.85, 0.80, 0.90, 0.80, 0.85, 0.85, 0.42, 0.42], vertical_alignment="center")
 
-            # CE Buy & Sell Buttons (Trigger App-Level Modal without blinking)
             with rc[0]:
                 if st.button("B", key=f"btn_buy_ce_{state_key}_{s_int}", width="stretch"):
                     st.session_state["order_ticket"] = {
@@ -1564,7 +1691,6 @@ elif active_tab == "Delta Calculation":
                     }
                     st.rerun(scope="app")
 
-            # Separate CE Qty Input (Synced with DataFrame state)
             ceq_key = f"inp_ceq_{state_key}_{s_int}"
             if ceq_key not in st.session_state:
                 st.session_state[ceq_key] = ce_q
@@ -1574,7 +1700,6 @@ elif active_tab == "Delta Calculation":
                     key=ceq_key,
                 )
 
-            # Separate CE Entry Input (Synced with DataFrame state)
             cee_key = f"inp_cee_{state_key}_{s_int}"
             if cee_key not in st.session_state:
                 st.session_state[cee_key] = ce_e
@@ -1584,20 +1709,16 @@ elif active_tab == "Delta Calculation":
                     key=cee_key,
                 )
 
-            # Live CE LTP Cell
             with rc[4]:
                 st.markdown(f'<div class="ladder-val-cell">{ce_l:,.2f}</div>', unsafe_allow_html=True)
 
-            # Center Strike Cell (Gold if ATM)
             with rc[5]:
                 s_cls = "ladder-strike-atm" if (live_atm > 0 and s_int == live_atm) else "ladder-strike-cell"
                 st.markdown(f'<div class="{s_cls}">{s_int:,}</div>', unsafe_allow_html=True)
 
-            # Live PE LTP Cell
             with rc[6]:
                 st.markdown(f'<div class="ladder-val-cell">{pe_l:,.2f}</div>', unsafe_allow_html=True)
 
-            # Separate PE Entry Input (Synced with DataFrame state)
             pee_key = f"inp_pee_{state_key}_{s_int}"
             if pee_key not in st.session_state:
                 st.session_state[pee_key] = pe_e
@@ -1607,7 +1728,6 @@ elif active_tab == "Delta Calculation":
                     key=pee_key,
                 )
 
-            # Separate PE Qty Input (Synced with DataFrame state)
             peq_key = f"inp_peq_{state_key}_{s_int}"
             if peq_key not in st.session_state:
                 st.session_state[peq_key] = pe_q
@@ -1617,7 +1737,6 @@ elif active_tab == "Delta Calculation":
                     key=peq_key,
                 )
 
-            # PE Buy & Sell Buttons
             with rc[9]:
                 if st.button("B", key=f"btn_buy_pe_{state_key}_{s_int}", width="stretch"):
                     st.session_state["order_ticket"] = {
@@ -1637,26 +1756,28 @@ elif active_tab == "Delta Calculation":
                     }
                     st.rerun(scope="app")
 
-            # Reconcile direct inline Qty / Entry edits & auto-log to Orderbook
+            # Reconcile direct inline Qty / Entry edits & auto-log to Orderbook with Realized P&L
             if not st.session_state.get("order_ticket"):
                 if int(new_ce_q) != ce_q or abs(float(new_ce_e) - ce_e) > 1e-6:
                     upd_ce_e = compute_updated_avg_entry(ce_q, ce_e, int(new_ce_q), float(new_ce_e), ce_l)
                     reconciled_df.at[idx, "CE Qty"] = int(new_ce_q)
                     reconciled_df.at[idx, "CE Entry"] = upd_ce_e
-                    st.session_state[cee_key] = float(upd_ce_e)
+                    st.session_state.setdefault("pending_widget_sync", {})[cee_key] = float(upd_ce_e)
                     if int(new_ce_q) != ce_q:
                         act, d_lots, tag = classify_order_transition(ce_q, int(new_ce_q))
-                        record_orderbook_entry(delta_sym, delta_exp_label, s_int, "CE", act, "DIRECT", d_lots, int(lot_size), ce_l, tag)
+                        realized = compute_realized_pnl_for_transition(ce_q, ce_e, int(new_ce_q), ce_l, int(lot_size))
+                        record_orderbook_entry(delta_sym, delta_exp_label, s_int, "CE", act, "DIRECT", d_lots, int(lot_size), ce_l, tag, realized_pnl=realized)
                     any_direct_change = True
 
                 if int(new_pe_q) != pe_q or abs(float(new_pe_e) - pe_e) > 1e-6:
                     upd_pe_e = compute_updated_avg_entry(pe_q, pe_e, int(new_pe_q), float(new_pe_e), pe_l)
                     reconciled_df.at[idx, "PE Qty"] = int(new_pe_q)
                     reconciled_df.at[idx, "PE Entry"] = upd_pe_e
-                    st.session_state[pee_key] = float(upd_pe_e)
+                    st.session_state.setdefault("pending_widget_sync", {})[pee_key] = float(upd_pe_e)
                     if int(new_pe_q) != pe_q:
                         act, d_lots, tag = classify_order_transition(pe_q, int(new_pe_q))
-                        record_orderbook_entry(delta_sym, delta_exp_label, s_int, "PE", act, "DIRECT", d_lots, int(lot_size), pe_l, tag)
+                        realized = compute_realized_pnl_for_transition(pe_q, pe_e, int(new_pe_q), pe_l, int(lot_size))
+                        record_orderbook_entry(delta_sym, delta_exp_label, s_int, "PE", act, "DIRECT", d_lots, int(lot_size), pe_l, tag, realized_pnl=realized)
                     any_direct_change = True
 
         if any_direct_change:
@@ -1767,12 +1888,16 @@ elif active_tab == "Delta Calculation":
     render_combined_delta_sheet()
 
 # =====================================================================
-# VIEW 5: ORDERBOOK TAB (Executed Orders, Filters, Manual Entry & CSV)
+# VIEW 5: ORDERBOOK TAB (Live MTM + Booked Realized P&L + CSV Export)
 # =====================================================================
 else:
     ob_list = st.session_state["orderbook"]
     ob_df = pd.DataFrame(ob_list) if ob_list else pd.DataFrame(
-        columns=["Order ID", "Time", "Symbol", "Expiry", "Strike", "Type", "Action", "Order Type", "Lots", "Lot Size", "Total Qty", "Price", "Value (₹)", "SL / TP", "Tag", "Status"]
+        columns=[
+            "Order ID", "Time", "Symbol", "Expiry", "Strike", "Type", "Action",
+            "Order Type", "Lots", "Lot Size", "Total Qty", "Price", "Value (₹)",
+            "Realized P&L", "SL / TP", "Tag", "Status",
+        ]
     )
 
     with ctrl5:
@@ -1788,76 +1913,130 @@ else:
                 st.session_state["orderbook"] = []
                 st.rerun()
 
-    filtered_ob = ob_df.copy()
-    if not filtered_ob.empty:
-        if ob_sym_filter != "All":
-            filtered_ob = filtered_ob[filtered_ob["Symbol"] == ob_sym_filter]
-        if ob_side_filter != "All":
-            filtered_ob = filtered_ob[filtered_ob["Action"] == ob_side_filter]
+    @st.fragment(run_every=refresh_sec if auto_stream else None)
+    def render_live_orderbook():
+        filtered_ob = ob_df.copy()
+        if not filtered_ob.empty:
+            if ob_sym_filter != "All":
+                filtered_ob = filtered_ob[filtered_ob["Symbol"] == ob_sym_filter]
+            if ob_side_filter != "All":
+                filtered_ob = filtered_ob[filtered_ob["Action"] == ob_side_filter]
 
-    tot_orders = len(filtered_ob)
-    buy_lots = int(filtered_ob[filtered_ob["Action"] == "BUY"]["Lots"].sum()) if not filtered_ob.empty else 0
-    sell_lots = int(filtered_ob[filtered_ob["Action"] == "SELL"]["Lots"].sum()) if not filtered_ob.empty else 0
-    tot_turnover = float(filtered_ob["Value (₹)"].sum()) if not filtered_ob.empty else 0.0
+        # Enrich each Orderbook row with Live LTP & MTM / Realized P&L
+        live_ltps = []
+        mtm_vals = []
+        open_mtm_total = 0.0
+        realized_total = 0.0
 
-    om1, om2, om3, om4 = st.columns(4)
-    om1.metric("TOTAL ORDERS", f"{tot_orders:,}")
-    om2.metric("BUY LOTS", f"{buy_lots:,}")
-    om3.metric("SELL LOTS", f"{sell_lots:,}")
-    om4.metric("TOTAL TURNOVER", f"₹{tot_turnover:,.2f}")
+        for _, r in filtered_ob.iterrows():
+            tag = str(r.get("Tag") or "")
+            exec_px = float(r.get("Price") or 0.0)
+            tot_q = int(r.get("Total Qty") or 0)
+            act = str(r.get("Action") or "BUY")
+            cur_lp = get_live_option_ltp(str(r["Symbol"]), str(r["Expiry"]), int(r["Strike"]), str(r["Type"]))
+            if cur_lp <= 0:
+                cur_lp = exec_px
+            live_ltps.append(round(cur_lp, 2))
 
-    with st.expander("➕ Log Manual Order Entry", expanded=False):
-        mc1, mc2, mc3, mc4, mc5, mc6, mc7 = st.columns([1.0, 1.1, 0.9, 0.7, 0.8, 0.8, 0.9], vertical_alignment="bottom")
-        with mc1:
-            m_sym = st.selectbox("Symbol", list(DELTA_INSTRUMENTS.keys()), key="ob_m_sym")
-        with mc2:
-            m_exp = st.text_input("Expiry", value="01-Dec-2026", key="ob_m_exp")
-        with mc3:
-            m_strike = st.number_input("Strike", min_value=1, value=25850, step=50, key="ob_m_strike")
-        with mc4:
-            m_type = st.selectbox("Type", ["CE", "PE"], key="ob_m_type")
-        with mc5:
-            m_act = st.selectbox("Action", ["BUY", "SELL"], key="ob_m_act")
-        with mc6:
-            m_lots = st.number_input("Lots", min_value=1, value=1, step=1, key="ob_m_lots")
-        with mc7:
-            m_px = st.number_input("Price", min_value=0.05, value=100.0, step=0.5, key="ob_m_px")
+            if tag in ("FULL EXIT", "PARTIAL EXIT", "FLIP"):
+                r_pnl = float(r.get("Realized P&L") or 0.0)
+                mtm_vals.append(r_pnl)
+                realized_total += r_pnl
+            else:
+                signed_units = tot_q if act == "BUY" else -tot_q
+                o_pnl = round((cur_lp - exec_px) * signed_units, 2)
+                mtm_vals.append(o_pnl)
+                open_mtm_total += o_pnl
 
-        if st.button("Add Order to Orderbook", type="primary"):
-            m_lot_sz = DELTA_INSTRUMENTS[m_sym]["lot"]
-            record_orderbook_entry(m_sym, m_exp, int(m_strike), m_type, m_act, "MANUAL", int(m_lots), int(m_lot_sz), float(m_px), "MANUAL ENTRY")
-            st.rerun()
+        if not filtered_ob.empty:
+            filtered_ob["Live LTP"] = live_ltps
+            filtered_ob["MTM P&L (₹)"] = mtm_vals
 
-    if filtered_ob.empty:
-        st.info("No orders recorded yet. Place trades using the **B** / **S** buttons or Qty inputs in **Delta Calculation**, and every execution will appear here automatically.")
-    else:
-        def style_orderbook(row):
-            styles = [""] * len(row)
-            act_idx = filtered_ob.columns.get_loc("Action")
-            if row["Action"] == "BUY":
-                styles[act_idx] = "color: #4ADE80; font-weight: 800"
-            elif row["Action"] == "SELL":
-                styles[act_idx] = "color: #F87171; font-weight: 800"
-            return styles
+        tot_orders = len(filtered_ob)
+        buy_lots = int(filtered_ob[filtered_ob["Action"] == "BUY"]["Lots"].sum()) if not filtered_ob.empty else 0
+        sell_lots = int(filtered_ob[filtered_ob["Action"] == "SELL"]["Lots"].sum()) if not filtered_ob.empty else 0
+        tot_turnover = float(filtered_ob["Value (₹)"].sum()) if not filtered_ob.empty else 0.0
+        combined_mtm = round(open_mtm_total + realized_total, 2)
 
-        st.dataframe(
-            filtered_ob.style.apply(style_orderbook, axis=1).format({
-                "Strike": "{:,.0f}",
-                "Lots": "{:,d}",
-                "Lot Size": "{:,d}",
-                "Total Qty": "{:,d}",
-                "Price": "{:,.2f}",
-                "Value (₹)": "₹{:,.2f}",
-            }),
-            width="stretch",
-            hide_index=True,
-            height=430,
-        )
+        om1, om2, om3, om4, om5, om6 = st.columns(6)
+        om1.metric("TOTAL ORDERS", f"{tot_orders:,}")
+        om2.metric("BUY / SELL LOTS", f"{buy_lots:,} / {sell_lots:,}")
+        om3.metric("TURNOVER", f"₹{tot_turnover:,.2f}")
+        om4.metric("OPEN MTM P&L", f"₹{open_mtm_total:+,.2f}")
+        om5.metric("REALIZED P&L", f"₹{realized_total:+,.2f}")
+        om6.metric("NET MTM P&L", f"₹{combined_mtm:+,.2f}")
 
-        csv_bytes = filtered_ob.to_csv(index=False).encode("utf-8")
-        st.download_button(
-            "📥 Export Orderbook CSV",
-            data=csv_bytes,
-            file_name=f"orderbook_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-            mime="text/csv",
-        )
+        with st.expander("➕ Log Manual Order Entry", expanded=False):
+            mc1, mc2, mc3, mc4, mc5, mc6, mc7 = st.columns([1.0, 1.1, 0.9, 0.7, 0.8, 0.8, 0.9], vertical_alignment="bottom")
+            with mc1:
+                m_sym = st.selectbox("Symbol", list(DELTA_INSTRUMENTS.keys()), key="ob_m_sym")
+            with mc2:
+                m_exp = st.text_input("Expiry", value="01-Dec-2026", key="ob_m_exp")
+            with mc3:
+                m_strike = st.number_input("Strike", min_value=1, value=25850, step=50, key="ob_m_strike")
+            with mc4:
+                m_type = st.selectbox("Type", ["CE", "PE"], key="ob_m_type")
+            with mc5:
+                m_act = st.selectbox("Action", ["BUY", "SELL"], key="ob_m_act")
+            with mc6:
+                m_lots = st.number_input("Lots", min_value=1, value=1, step=1, key="ob_m_lots")
+            with mc7:
+                m_px = st.number_input("Price", min_value=0.05, value=100.0, step=0.5, key="ob_m_px")
+
+            if st.button("Add Order to Orderbook", type="primary"):
+                m_lot_sz = DELTA_INSTRUMENTS[m_sym]["lot"]
+                record_orderbook_entry(m_sym, m_exp, int(m_strike), m_type, m_act, "MANUAL", int(m_lots), int(m_lot_sz), float(m_px), "MANUAL ENTRY")
+                st.rerun(scope="app")
+
+        if filtered_ob.empty:
+            st.info("No orders recorded yet. Place trades using the **B** / **S** buttons or Qty inputs in **Delta Calculation**, and every execution + MTM will appear here automatically.")
+        else:
+            ordered_cols = [
+                "Order ID", "Time", "Symbol", "Expiry", "Strike", "Type", "Action",
+                "Order Type", "Lots", "Lot Size", "Total Qty", "Price", "Live LTP",
+                "Value (₹)", "MTM P&L (₹)", "SL / TP", "Tag", "Status",
+            ]
+            show_df = filtered_ob[ordered_cols]
+
+            def style_orderbook(row):
+                styles = [""] * len(row)
+                act_idx = show_df.columns.get_loc("Action")
+                mtm_idx = show_df.columns.get_loc("MTM P&L (₹)")
+                if row["Action"] == "BUY":
+                    styles[act_idx] = "color: #4ADE80; font-weight: 800"
+                elif row["Action"] == "SELL":
+                    styles[act_idx] = "color: #F87171; font-weight: 800"
+
+                m_val = row["MTM P&L (₹)"]
+                if isinstance(m_val, (int, float)):
+                    if m_val > 0:
+                        styles[mtm_idx] = "color: #4ADE80; font-weight: 800"
+                    elif m_val < 0:
+                        styles[mtm_idx] = "color: #F87171; font-weight: 800"
+                return styles
+
+            st.dataframe(
+                show_df.style.apply(style_orderbook, axis=1).format({
+                    "Strike": "{:,.0f}",
+                    "Lots": "{:,d}",
+                    "Lot Size": "{:,d}",
+                    "Total Qty": "{:,d}",
+                    "Price": "{:,.2f}",
+                    "Live LTP": "{:,.2f}",
+                    "Value (₹)": "₹{:,.2f}",
+                    "MTM P&L (₹)": "₹{:+,.2f}",
+                }),
+                width="stretch",
+                hide_index=True,
+                height=430,
+            )
+
+            csv_bytes = show_df.to_csv(index=False).encode("utf-8")
+            st.download_button(
+                "📥 Export Orderbook CSV",
+                data=csv_bytes,
+                file_name=f"orderbook_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+                mime="text/csv",
+            )
+
+    render_live_orderbook()
