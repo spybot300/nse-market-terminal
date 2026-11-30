@@ -55,7 +55,7 @@ st.markdown(
         display: none !important;
     }
 
-    /* Main dark background & compact padding (extra bottom/right clearance for Cloud badge) */
+    /* Main dark background & compact padding (extra bottom clearance for Cloud badge) */
     .stApp {
         background-color: #0E1726;
         color: #E2E8F0;
@@ -561,6 +561,59 @@ def calculate_max_pain(strikes_map):
             min_loss, best_strike = loss, exp_price
     return best_strike
 
+# --- Auto-Lock & Weighted Average Entry Price Transition Engine ---
+def compute_updated_avg_entry(prev_qty: int, prev_entry: float, new_qty: int, edited_entry: float, live_ltp: float) -> float:
+    """
+    1. If user manually edited the Entry Price cell (edited_entry != prev_entry) while keeping Qty != 0, honor manual override.
+    2. If Qty changed from 0 -> non-zero (initial creation), lock Entry Price to current live_ltp.
+    3. If Qty returned to 0 (full exit), reset Entry Price to 0.0.
+    4. If direction flipped (+ to - or - to +), lock Entry Price to current live_ltp for the new direction.
+    5. If scaling in (|new_qty| > |prev_qty| in same direction):
+         New Avg = ((|prev_qty| * prev_entry) + (added_lots * live_ltp)) / |new_qty|
+    6. If partially exiting (0 < |new_qty| < |prev_qty| in same direction):
+         Effective Avg = ((|prev_qty| * prev_entry) - (exited_lots * live_ltp)) / |new_qty|
+    """
+    prev_q = int(prev_qty)
+    new_q = int(new_qty)
+    p_ent = float(prev_entry or 0.0)
+    e_ent = float(edited_entry or 0.0)
+    ltp = float(live_ltp or 0.0)
+    ref_px = ltp if ltp > 0 else (e_ent if e_ent > 0 else p_ent)
+
+    if new_q == 0:
+        return 0.0
+
+    # User explicitly typed a new Entry Price directly in the grid
+    if abs(e_ent - p_ent) > 1e-6 and e_ent > 0:
+        return round(e_ent, 2)
+
+    # Initial creation from 0 -> non-zero
+    if prev_q == 0:
+        return round(ref_px, 2)
+
+    # Direction flip (e.g., +5 -> -3 or -5 -> +3)
+    if (prev_q > 0 and new_q < 0) or (prev_q < 0 and new_q > 0):
+        return round(ref_px, 2)
+
+    # Same direction, unchanged quantity -> keep locked entry price intact
+    if new_q == prev_q:
+        return round(p_ent if p_ent > 0 else ref_px, 2)
+
+    old_abs = abs(prev_q)
+    new_abs = abs(new_q)
+    base_ent = p_ent if p_ent > 0 else ref_px
+
+    # Scale-In / Pyramid Addition (|new_q| > |prev_q|)
+    if new_abs > old_abs:
+        added_lots = new_abs - old_abs
+        avg_px = ((old_abs * base_ent) + (added_lots * ref_px)) / new_abs
+        return round(avg_px, 2)
+
+    # Partial Exit / Reduction (0 < |new_q| < |prev_q|)
+    exited_lots = old_abs - new_abs
+    eff_avg_px = ((old_abs * base_ent) - (exited_lots * ref_px)) / new_abs
+    return round(eff_avg_px, 2)
+
 # --- Session State Init ---
 if "active_tab" not in st.session_state:
     st.session_state["active_tab"] = "NSE Live"
@@ -946,7 +999,7 @@ elif active_tab == "MCX Watchlist":
     render_mcx_watchlist()
 
 # =====================================================================
-# VIEW 4: DELTA CALCULATION (Active Positions Only in Output + Presets)
+# VIEW 4: DELTA CALCULATION (Auto-Lock Entry + Scale-In/Partial-Exit Avg)
 # =====================================================================
 else:
     with ctrl5:
@@ -1027,20 +1080,22 @@ else:
     state_key = f"delta_combined_{delta_sym}_{delta_exp_label}"
     active_step = disc_step or inst_cfg["step"]
 
-    # Action Toolbar: Fetch LTP, Reset Ladder, and Quick Save / Load Preset Buttons
-    b1, b2, b3, b4, b5 = st.columns([1.15, 1.25, 0.9, 0.9, 0.9], vertical_alignment="center")
+    # Action Toolbar: Fetch LTP, Clear Quantities, Reset Ladder, and Save / Load Presets
+    b1, b2, b3, b4, b5, b6 = st.columns([1.05, 1.0, 1.15, 0.85, 0.85, 0.85], vertical_alignment="center")
     with b1:
         manual_fetch_btn = st.button("⚡ Fetch Live LTP Only", width="stretch", type="primary")
     with b2:
-        rebuild_clicked = st.button("🔄 Reset Ladder Around ATM", width="stretch")
+        clear_qty_btn = st.button("🧹 Clear All Qty", width="stretch")
     with b3:
-        preset_slot = st.selectbox("Preset Slot", ["Preset 1", "Preset 2", "Preset 3"], label_visibility="collapsed", key="delta_preset_slot")
+        rebuild_clicked = st.button("🔄 Reset Ladder Around ATM", width="stretch")
     with b4:
-        save_preset_btn = st.button("💾 Save Preset", width="stretch")
+        preset_slot = st.selectbox("Preset Slot", ["Preset 1", "Preset 2", "Preset 3"], label_visibility="collapsed", key="delta_preset_slot")
     with b5:
+        save_preset_btn = st.button("💾 Save Preset", width="stretch")
+    with b6:
         load_preset_btn = st.button("📂 Load Preset", width="stretch")
 
-    # Initialize combined CE | STRIKE | PE sheet only once per Symbol+Expiry (or on explicit Reset)
+    # Initialize combined CE | STRIKE | PE sheet (Entry Price starts at 0.00 until position Qty is entered)
     if state_key not in st.session_state or rebuild_clicked:
         _, atm_base = get_live_spot_and_atm(active_step)
         strikes = [atm_base + (i * active_step) for i in range(-strike_cnt, strike_cnt + 1)]
@@ -1049,17 +1104,27 @@ else:
         st.session_state[state_key] = pd.DataFrame([
             {
                 "CE Qty": 0,
-                "CE Entry": ltp_map.get(s, (0.0, 0.0))[0],
+                "CE Entry": 0.0,
                 "CE LTP": ltp_map.get(s, (0.0, 0.0))[0],
                 "STRIKE": s,
                 "PE LTP": ltp_map.get(s, (0.0, 0.0))[1],
-                "PE Entry": ltp_map.get(s, (0.0, 0.0))[1],
+                "PE Entry": 0.0,
                 "PE Qty": 0,
             }
             for s in strikes
         ])
 
-    # Save / Load Preset Handlers (Preserves Qty, Entry Price, Strikes & Lot Size)
+    # Clear all quantities & unlock/reset Entry Prices back to 0.00 while preserving strikes
+    if clear_qty_btn:
+        df_clr = st.session_state[state_key].copy()
+        df_clr["CE Qty"] = 0
+        df_clr["CE Entry"] = 0.0
+        df_clr["PE Qty"] = 0
+        df_clr["PE Entry"] = 0.0
+        st.session_state[state_key] = df_clr
+        st.rerun()
+
+    # Save / Load Preset Handlers (Preserves Qty, Locked Entry Price, Strikes & Lot Size)
     preset_full_key = f"{state_key}_{preset_slot}"
     if save_preset_btn:
         st.session_state["delta_presets"][preset_full_key] = {
@@ -1090,7 +1155,7 @@ else:
         else:
             st.warning(f"No saved positions found in {preset_slot} for {delta_sym} ({delta_exp_label}).")
 
-    # Manual fetch updates ONLY CE LTP and PE LTP, leaving Entry Price, Qty, and Strike intact
+    # Manual fetch updates ONLY CE LTP and PE LTP, leaving locked Entry Price, Qty, and Strike intact
     if manual_fetch_btn:
         df_cur = st.session_state[state_key].copy()
         ltp_map = fetch_combined_ltp_map(df_cur["STRIKE"].tolist())
@@ -1107,53 +1172,108 @@ else:
         st.session_state[state_key] = df_cur
         st.rerun()
 
-    # Live fragment auto-updates CE LTP & PE LTP without clearing Entry Price, Qty, or Formula
+    # Live fragment auto-updates CE LTP & PE LTP without clearing locked Entry Price, Qty, or Formula
     @st.fragment(run_every=refresh_sec if auto_stream else None)
     def render_combined_delta_sheet():
         now_str = datetime.datetime.now().strftime("%H:%M:%S")
         live_spot, live_atm = get_live_spot_and_atm(active_step)
-        df_state = st.session_state[state_key].copy()
+        df_prev = st.session_state[state_key].copy()
 
         # Sync ONLY CE LTP and PE LTP from live feed on every refresh tick
-        ltp_map = fetch_combined_ltp_map(df_state["STRIKE"].tolist())
-        for idx, r in df_state.iterrows():
+        ltp_map = fetch_combined_ltp_map(df_prev["STRIKE"].tolist())
+        for idx, r in df_prev.iterrows():
             s_val = r["STRIKE"]
             if pd.notna(s_val):
                 s_int = int(round(float(s_val)))
                 if s_int in ltp_map:
                     c_lp, p_lp = ltp_map[s_int]
                     if c_lp > 0:
-                        df_state.at[idx, "CE LTP"] = c_lp
+                        df_prev.at[idx, "CE LTP"] = c_lp
                     if p_lp > 0:
-                        df_state.at[idx, "PE LTP"] = p_lp
-        st.session_state[state_key] = df_state
+                        df_prev.at[idx, "PE LTP"] = p_lp
+        st.session_state[state_key] = df_prev
 
         st.caption(
             f"🟢 **Live LTP Auto-Sync Active** (`{now_str}`) • Spot: **{live_spot:,.2f}** • ATM Strike: **{live_atm:,}** "
-            f"(Use `+Qty` for BUY, `-Qty` for SELL — only **CE LTP** & **PE LTP** auto-update)"
+            f"(Enter `+Qty` BUY / `-Qty` SELL — **Entry Price auto-locks to LTP on creation & auto-averages on scale-in or partial exit**)"
         )
 
         edited_df = st.data_editor(
-            df_state,
+            df_prev,
             num_rows="dynamic",
             width="stretch",
             key=f"ed_combined_{state_key}",
             column_config={
                 "CE Qty": st.column_config.NumberColumn("CE Qty (Lots)", step=1, format="%d"),
-                "CE Entry": st.column_config.NumberColumn("CE Entry Price", step=0.05, format="%.2f"),
+                "CE Entry": st.column_config.NumberColumn("CE Entry (Locked/Avg)", step=0.05, format="%.2f"),
                 "CE LTP": st.column_config.NumberColumn("CE LTP (Live)", step=0.05, format="%.2f"),
                 "STRIKE": st.column_config.NumberColumn("STRIKE", step=int(active_step), format="%d", required=True),
                 "PE LTP": st.column_config.NumberColumn("PE LTP (Live)", step=0.05, format="%.2f"),
-                "PE Entry": st.column_config.NumberColumn("PE Entry Price", step=0.05, format="%.2f"),
+                "PE Entry": st.column_config.NumberColumn("PE Entry (Locked/Avg)", step=0.05, format="%.2f"),
                 "PE Qty": st.column_config.NumberColumn("PE Qty (Lots)", step=1, format="%d"),
             },
         )
 
-        # Persist user edits to Entry Price, Qty, and Strike back to session state
-        st.session_state[state_key] = edited_df.copy()
+        # Build lookup of previous row states by Strike to apply Auto-Lock & Weighted Average logic
+        prev_by_strike = {}
+        for _, pr in df_prev.iterrows():
+            if pd.notna(pr.get("STRIKE")):
+                prev_by_strike[int(round(float(pr["STRIKE"])))] = {
+                    "ce_q": int(pr.get("CE Qty") or 0),
+                    "ce_e": float(pr.get("CE Entry") or 0.0),
+                    "pe_q": int(pr.get("PE Qty") or 0),
+                    "pe_e": float(pr.get("PE Entry") or 0.0),
+                }
 
-        # Calculate Formulas & Live MTM P&L from Entry Price
-        calc_df = edited_df.copy()
+        reconciled_df = edited_df.copy()
+        new_strikes_to_fetch = []
+        for idx, er in reconciled_df.iterrows():
+            if pd.isna(er.get("STRIKE")):
+                continue
+            s_int = int(round(float(er["STRIKE"])))
+            if s_int not in ltp_map:
+                new_strikes_to_fetch.append(s_int)
+
+        if new_strikes_to_fetch:
+            extra_ltp = fetch_combined_ltp_map(new_strikes_to_fetch)
+            ltp_map.update(extra_ltp)
+
+        entry_changed = False
+        for idx, er in reconciled_df.iterrows():
+            if pd.isna(er.get("STRIKE")):
+                continue
+            s_int = int(round(float(er["STRIKE"])))
+            c_ltp = float(er.get("CE LTP") or 0.0)
+            p_ltp = float(er.get("PE LTP") or 0.0)
+            if s_int in ltp_map:
+                if ltp_map[s_int][0] > 0:
+                    c_ltp = ltp_map[s_int][0]
+                    reconciled_df.at[idx, "CE LTP"] = c_ltp
+                if ltp_map[s_int][1] > 0:
+                    p_ltp = ltp_map[s_int][1]
+                    reconciled_df.at[idx, "PE LTP"] = p_ltp
+
+            prev_info = prev_by_strike.get(s_int, {"ce_q": 0, "ce_e": 0.0, "pe_q": 0, "pe_e": 0.0})
+            new_ce_q = int(er.get("CE Qty") or 0)
+            ed_ce_e = float(er.get("CE Entry") or 0.0)
+            updated_ce_e = compute_updated_avg_entry(prev_info["ce_q"], prev_info["ce_e"], new_ce_q, ed_ce_e, c_ltp)
+            if abs(updated_ce_e - ed_ce_e) > 1e-6:
+                reconciled_df.at[idx, "CE Entry"] = updated_ce_e
+                entry_changed = True
+
+            new_pe_q = int(er.get("PE Qty") or 0)
+            ed_pe_e = float(er.get("PE Entry") or 0.0)
+            updated_pe_e = compute_updated_avg_entry(prev_info["pe_q"], prev_info["pe_e"], new_pe_q, ed_pe_e, p_ltp)
+            if abs(updated_pe_e - ed_pe_e) > 1e-6:
+                reconciled_df.at[idx, "PE Entry"] = updated_pe_e
+                entry_changed = True
+
+        st.session_state[state_key] = reconciled_df.copy()
+        if entry_changed:
+            st.rerun()
+
+        # Calculate Formulas & Live MTM P&L from Locked/Averaged Entry Price
+        calc_df = reconciled_df.copy()
         calc_df["CE Qty"] = calc_df["CE Qty"].fillna(0).astype(int)
         calc_df["PE Qty"] = calc_df["PE Qty"].fillna(0).astype(int)
         ce_ltp = calc_df["CE LTP"].fillna(0.0)
@@ -1178,7 +1298,7 @@ else:
         st.markdown(f"#### 📌 Active Created Positions ({len(active_pos_df)})")
 
         if active_pos_df.empty:
-            st.info("No active positions created yet. Enter a non-zero **CE Qty** or **PE Qty** in the editor above to display your created positions here.")
+            st.info("No active positions created yet. Enter a non-zero **CE Qty** or **PE Qty** in the editor above to lock Entry Price and view active positions here.")
         else:
             def style_combined_out(row):
                 styles = [""] * len(row)
