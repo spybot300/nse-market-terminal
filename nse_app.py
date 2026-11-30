@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 from nse import NSE
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -140,20 +141,76 @@ st.markdown(
         margin-top: 8px;
         margin-bottom: 12px;
     }
-    /* ODIN Docked Order Strip */
+    /* ODIN Excel-Grid & Docked Order Strip */
     .odin-bar-hdr {
         background: linear-gradient(90deg, #132238 0%, #1B3152 100%);
         border: 1px solid #2D4263;
-        border-radius: 7px;
+        border-radius: 6px;
         padding: 6px 12px;
         font-size: 0.82rem;
         font-weight: 700;
         color: #93C5FD;
-        margin-bottom: 8px;
+        margin-bottom: 6px;
         display: flex;
         justify-content: space-between;
         align-items: center;
     }
+    .odin-excel-wrap {
+        max-height: 310px;
+        overflow: auto;
+        border: 1px solid #334155;
+        border-radius: 4px;
+        background-color: #0B1322;
+        margin-bottom: 10px;
+    }
+    table.odin-excel-grid {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.80rem;
+        font-variant-numeric: tabular-nums;
+    }
+    table.odin-excel-grid th {
+        position: sticky;
+        top: 0;
+        background-color: #1E293B;
+        color: #E2E8F0;
+        border: 1px solid #334155;
+        padding: 5px 8px;
+        text-align: right;
+        font-weight: 700;
+        white-space: nowrap;
+        z-index: 2;
+    }
+    table.odin-excel-grid th:nth-child(-n+5) {
+        text-align: left;
+    }
+    table.odin-excel-grid td {
+        border: 1px solid #1E293B;
+        padding: 4px 8px;
+        text-align: right;
+        color: #E2E8F0;
+        white-space: nowrap;
+    }
+    table.odin-excel-grid td:nth-child(-n+5) {
+        text-align: left;
+    }
+    table.odin-excel-grid tr.odin-row {
+        cursor: pointer;
+    }
+    table.odin-excel-grid tr.odin-row:hover {
+        background-color: #16243B;
+    }
+    table.odin-excel-grid tr.odin-selected {
+        background-color: #1E3A8A !important;
+        outline: 1.5px solid #60A5FA;
+    }
+    table.odin-excel-grid tr.odin-selected td {
+        color: #FFFFFF !important;
+        font-weight: 700;
+    }
+    .pos-tick { color: #4ADE80 !important; font-weight: 700; }
+    .neg-tick { color: #F87171 !important; font-weight: 700; }
+
     div[class*="st-key-odin_f1_buy"] button {
         background-color: #1D4ED8 !important;
         border: 1px solid #3B82F6 !important;
@@ -161,18 +218,12 @@ st.markdown(
         font-weight: 800 !important;
         height: 38px !important;
     }
-    div[class*="st-key-odin_f1_buy"] button:hover {
-        background-color: #1E40AF !important;
-    }
     div[class*="st-key-odin_f2_sell"] button {
         background-color: #DC2626 !important;
         border: 1px solid #EF4444 !important;
         color: #FFFFFF !important;
         font-weight: 800 !important;
         height: 38px !important;
-    }
-    div[class*="st-key-odin_f2_sell"] button:hover {
-        background-color: #B91C1C !important;
     }
     div[class*="st-key-btn_buy_"] button {
         background-color: #16A34A !important;
@@ -335,7 +386,6 @@ def _fetch_nse_option_chain_json(symbol: str) -> dict:
     api_url = f"https://www.nseindia.com/api/option-chain-indices?symbol={symbol}"
     resp = sess.get(api_url, timeout=10)
     if resp.status_code in (401, 403):
-        # Refresh session cookies once and retry
         sess.get("https://www.nseindia.com/option-chain", timeout=8)
         resp = sess.get(api_url, timeout=10)
     resp.raise_for_status()
@@ -645,6 +695,8 @@ st.session_state.setdefault("nse_capital", 1000000.0)
 st.session_state.setdefault("nse_ticket", None)
 st.session_state.setdefault("nse_skip_reconcile", False)
 st.session_state.setdefault("odin_watchlist", [])
+st.session_state.setdefault("odin_row_idx", 0)
+st.session_state.setdefault("odin_hotkey_action", "")
 
 
 def close_nse_ticket():
@@ -843,7 +895,7 @@ if active_tab == "NSE Live":
     render_nse_live_view()
 
 # =====================================================================
-# TAB 2: ODIN-STYLE TERMINAL DESK (Market Watch + F1/F2 Order Bar + Positions)
+# TAB 2: EXCEL-STYLE ODIN TERMINAL DESK (Arrow Keys + F1/F2 Hotkeys)
 # =====================================================================
 elif active_tab == "Terminal":
     with c5:
@@ -855,19 +907,17 @@ elif active_tab == "Terminal":
             term_exp_opts = term_init["expiries"] if (term_init.get("ok") and term_init.get("expiries")) else ["01-Dec-2026"]
             term_exp = st.selectbox("Default Expiry", term_exp_opts, index=0, key=f"odin_exp_dd_{term_sym}")
 
-    # Seed ODIN Market Watchlist around ATM if empty
     if not st.session_state["odin_watchlist"]:
         step0 = NSE_INDICES[term_sym]["step"]
         spot0 = float(term_init.get("spot") or 25850.0)
         atm0 = int(round(spot0 / step0) * step0)
         seed_items = []
-        for offset in (-1, 0, 1):
+        for offset in (-2, -1, 0, 1, 2):
             st_k = atm0 + offset * step0
             seed_items.append({"symbol": term_sym, "expiry": term_exp, "strike": st_k, "opt_type": "CE"})
             seed_items.append({"symbol": term_sym, "expiry": term_exp, "strike": st_k, "opt_type": "PE"})
         st.session_state["odin_watchlist"] = seed_items
 
-    # Add Scrip to ODIN Market Watch
     with st.expander("➕ Add Scrip to ODIN Market Watch", expanded=False):
         aw1, aw2, aw3, aw4, aw5 = st.columns([1.0, 1.2, 1.0, 0.8, 1.0], vertical_alignment="bottom")
         with aw1:
@@ -889,213 +939,243 @@ elif active_tab == "Terminal":
                     st.session_state["odin_watchlist"].append(entry)
                 st.rerun()
 
-    @st.fragment(run_every=refresh_sec if auto_stream else None)
-    def render_odin_terminal_workspace():
-        wlist = st.session_state["odin_watchlist"]
-        # Cache chains by (symbol, expiry) so multiple rows share one fetch
-        chain_cache = {}
-        for item in wlist:
-            key_se = (item["symbol"], item["expiry"])
-            if key_se not in chain_cache:
-                chain_cache[key_se] = fetch_nse_chain(item["symbol"], item["expiry"])
+    wlist = st.session_state["odin_watchlist"]
+    max_idx = max(0, len(wlist) - 1)
+    cur_sel_idx = min(max(0, int(st.session_state.get("odin_row_idx", 0))), max_idx)
+    st.session_state["odin_row_idx"] = cur_sel_idx
 
-        mw_rows = []
-        scrip_labels = []
-        scrip_lookup = {}
+    # Keyboard bridge: Up/Down arrow selects scrip, F1 = BUY, F2 = SELL
+    key_bridge_html = f"""
+    <script>
+    (function() {{
+        const maxRow = {max_idx};
+        let selRow = {cur_sel_idx};
+        function triggerStreamlitInput(inputEl, val) {{
+            if (!inputEl) return;
+            const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+            nativeSetter.call(inputEl, String(val));
+            inputEl.dispatchEvent(new Event('input', {{ bubbles: true }}));
+            inputEl.dispatchEvent(new Event('change', {{ bubbles: true }}));
+        }}
+        function setRowInDOM(newIdx) {{
+            selRow = Math.max(0, Math.min(maxRow, newIdx));
+            const doc = window.parent.document;
+            const rows = doc.querySelectorAll('table.odin-excel-grid tr.odin-row');
+            rows.forEach((r, i) => r.classList.toggle('odin-selected', i === selRow));
+            const target = doc.querySelector('input[aria-label="ODIN_ROW_SYNC"]');
+            if (target) triggerStreamlitInput(target, selRow);
+        }}
+        function fireHotkey(code) {{
+            const doc = window.parent.document;
+            const target = doc.querySelector('input[aria-label="ODIN_HOTKEY_SYNC"]');
+            if (target) triggerStreamlitInput(target, code + "_" + Date.now());
+        }}
+        if (!window.parent.__odinKeyHandlerAttached) {{
+            window.parent.__odinKeyHandlerAttached = true;
+            window.parent.document.addEventListener('keydown', function(e) {{
+                const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+                if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+                if (e.key === 'ArrowDown') {{
+                    e.preventDefault();
+                    setRowInDOM(selRow + 1);
+                }} else if (e.key === 'ArrowUp') {{
+                    e.preventDefault();
+                    setRowInDOM(selRow - 1);
+                }} else if (e.key === 'F1') {{
+                    e.preventDefault();
+                    fireHotkey('F1_BUY');
+                }} else if (e.key === 'F2') {{
+                    e.preventDefault();
+                    fireHotkey('F2_SELL');
+                }}
+            }}, true);
+        }}
+    }})();
+    </script>
+    """
+    components.html(key_bridge_html, height=0)
 
-        for idx_w, item in enumerate(wlist):
-            sym_w, exp_w, str_w, opt_w = item["symbol"], item["expiry"], int(item["strike"]), item["opt_type"]
-            ch_w = chain_cache.get((sym_w, exp_w), {})
-            leg = ch_w.get("strikes_map", {}).get(str_w, {}).get(opt_w, {}) if ch_w.get("ok") else {}
+    # Hidden sync inputs for ArrowUp/ArrowDown and F1/F2 hotkeys
+    hs1, hs2 = st.columns(2)
+    with hs1:
+        row_sync_val = st.text_input("ODIN_ROW_SYNC", value=str(cur_sel_idx), label_visibility="collapsed", key="odin_row_bridge_inp")
+    with hs2:
+        hk_sync_val = st.text_input("ODIN_HOTKEY_SYNC", value="", label_visibility="collapsed", key="odin_hk_bridge_inp")
 
-            ltp_v = float(leg.get("lastPrice") or 0.0)
-            chg_v = float(direct_price_change(leg) or 0.0)
-            pchg_v = float(leg.get("pChange") or 0.0)
-            bid_p = float(leg.get("bidprice") or ltp_v)
-            bid_q = int(leg.get("bidQty") or 0)
-            ask_p = float(leg.get("askPrice") or ltp_v)
-            ask_q = int(leg.get("askQty") or 0)
-            vol_v = int(leg.get("totalTradedVolume") or 0)
-            oi_v = int(leg.get("openInterest") or 0)
-            oichg_v = int(leg.get("changeinOpenInterest") or 0)
-            iv_v = float(leg.get("impliedVolatility") or 0.0)
+    if row_sync_val.isdigit():
+        parsed_r = min(max(0, int(row_sync_val)), max_idx)
+        if parsed_r != st.session_state["odin_row_idx"]:
+            st.session_state["odin_row_idx"] = parsed_r
+            st.rerun()
 
-            lbl = f"{sym_w} {exp_w} {str_w:,} {opt_w}"
-            scrip_labels.append(lbl)
-            scrip_lookup[lbl] = {
-                "symbol": sym_w,
-                "expiry": exp_w,
-                "strike": str_w,
-                "opt_type": opt_w,
-                "ltp": ltp_v,
+    hotkey_side = ""
+    if hk_sync_val.startswith("F1_BUY_") and hk_sync_val != st.session_state.get("last_handled_hk"):
+        st.session_state["last_handled_hk"] = hk_sync_val
+        hotkey_side = "BUY"
+    elif hk_sync_val.startswith("F2_SELL_") and hk_sync_val != st.session_state.get("last_handled_hk"):
+        st.session_state["last_handled_hk"] = hk_sync_val
+        hotkey_side = "SELL"
+
+    # Fetch live quotes for Market Watch
+    chain_cache = {}
+    for item in wlist:
+        key_se = (item["symbol"], item["expiry"])
+        if key_se not in chain_cache:
+            chain_cache[key_se] = fetch_nse_chain(item["symbol"], item["expiry"])
+
+    mw_rows = []
+    scrip_labels = []
+    scrip_lookup = {}
+
+    for item in wlist:
+        sym_w, exp_w, str_w, opt_w = item["symbol"], item["expiry"], int(item["strike"]), item["opt_type"]
+        ch_w = chain_cache.get((sym_w, exp_w), {})
+        leg = ch_w.get("strikes_map", {}).get(str_w, {}).get(opt_w, {}) if ch_w.get("ok") else {}
+
+        ltp_v = float(leg.get("lastPrice") or 0.0)
+        chg_v = float(direct_price_change(leg) or 0.0)
+        pchg_v = float(leg.get("pChange") or 0.0)
+        bid_p = float(leg.get("bidprice") or ltp_v)
+        bid_q = int(leg.get("bidQty") or 0)
+        ask_p = float(leg.get("askPrice") or ltp_v)
+        ask_q = int(leg.get("askQty") or 0)
+        vol_v = int(leg.get("totalTradedVolume") or 0)
+        oi_v = int(leg.get("openInterest") or 0)
+        oichg_v = int(leg.get("changeinOpenInterest") or 0)
+        iv_v = float(leg.get("impliedVolatility") or 0.0)
+
+        lbl = f"{sym_w} {exp_w} {str_w:,} {opt_w}"
+        scrip_labels.append(lbl)
+        scrip_lookup[lbl] = {
+            "symbol": sym_w,
+            "expiry": exp_w,
+            "strike": str_w,
+            "opt_type": opt_w,
+            "ltp": ltp_v,
+        }
+        mw_rows.append(
+            {
+                "Exch": "NFO",
+                "Symbol": sym_w,
+                "Expiry": exp_w,
+                "Strike": f"{str_w:,}",
+                "Type": opt_w,
+                "Bid Qty": f"{bid_q:,}",
+                "Bid": f"{bid_p:,.2f}",
+                "Ask": f"{ask_p:,.2f}",
+                "Ask Qty": f"{ask_q:,}",
+                "LTP": f"{ltp_v:,.2f}",
+                "Chg": f"{chg_v:+.2f}",
+                "Chg %": f"{pchg_v:+.2f}%",
+                "Volume": f"{vol_v:,}",
+                "OI": f"{oi_v:,}",
+                "OI Chg": f"{oichg_v:+,.0f}",
+                "IV": f"{iv_v:.2f}",
+                "_chg_num": chg_v,
+                "_oichg_num": oichg_v,
             }
-
-            mw_rows.append(
-                {
-                    "Exch": "NFO",
-                    "Symbol": sym_w,
-                    "Expiry": exp_w,
-                    "Strike": str_w,
-                    "Type": opt_w,
-                    "Bid Qty": bid_q,
-                    "Bid": bid_p,
-                    "Ask": ask_p,
-                    "Ask Qty": ask_q,
-                    "LTP": ltp_v,
-                    "Chg": chg_v,
-                    "Chg %": pchg_v,
-                    "Volume": vol_v,
-                    "OI": oi_v,
-                    "OI Chg": oichg_v,
-                    "IV": iv_v,
-                }
-            )
-
-        # --- PANEL 1: ODIN MARKET WATCH GRID ---
-        st.markdown(
-            f'<div class="odin-bar-hdr"><span>📺 ODIN MARKET WATCH (NFO OPTIONS)</span><span>Sync: {now_ist().strftime("%H:%M:%S")} IST</span></div>',
-            unsafe_allow_html=True,
         )
 
-        mw_df = pd.DataFrame(mw_rows)
+    st.markdown(
+        f'<div class="odin-bar-hdr"><span>📊 ODIN EXCEL MARKET WATCH — Use ↑ / ↓ Arrows &amp; F1 (BUY) / F2 (SELL)</span><span>Sync: {now_ist().strftime("%H:%M:%S")} IST</span></div>',
+        unsafe_allow_html=True,
+    )
 
-        def style_odin_mw(row):
-            styles = [""] * len(row)
-            for col_n in ("Chg", "Chg %", "OI Chg"):
-                c_idx = mw_df.columns.get_loc(col_n)
-                v = row[col_n]
-                if isinstance(v, (int, float)):
-                    if v > 0:
-                        styles[c_idx] = "color: #4ADE80; font-weight: 700"
-                    elif v < 0:
-                        styles[c_idx] = "color: #F87171; font-weight: 700"
-            ltp_idx = mw_df.columns.get_loc("LTP")
-            styles[ltp_idx] = "background-color: #162642; color: #F8FAFC; font-weight: 800"
-            return styles
+    cols_vis = ["Exch", "Symbol", "Expiry", "Strike", "Type", "Bid Qty", "Bid", "Ask", "Ask Qty", "LTP", "Chg", "Chg %", "Volume", "OI", "OI Chg", "IV"]
+    th_html = "".join(f"<th>{c}</th>" for c in cols_vis)
+    tr_parts = []
+    for r_i, r_obj in enumerate(mw_rows):
+        sel_cls = "odin-row odin-selected" if r_i == st.session_state["odin_row_idx"] else "odin-row"
+        cells = []
+        for c_name in cols_vis:
+            val_s = r_obj[c_name]
+            extra_cls = ""
+            if c_name in ("Chg", "Chg %"):
+                extra_cls = ' class="pos-tick"' if r_obj["_chg_num"] > 0 else (' class="neg-tick"' if r_obj["_chg_num"] < 0 else "")
+            elif c_name == "OI Chg":
+                extra_cls = ' class="pos-tick"' if r_obj["_oichg_num"] > 0 else (' class="neg-tick"' if r_obj["_oichg_num"] < 0 else "")
+            cells.append(f"<td{extra_cls}>{val_s}</td>")
+        tr_parts.append(f'<tr class="{sel_cls}" data-row="{r_i}">' + "".join(cells) + "</tr>")
 
-        st.dataframe(
-            mw_df.style.apply(style_odin_mw, axis=1).format(
-                {
-                    "Strike": "{:,.0f}",
-                    "Bid Qty": "{:,d}",
-                    "Bid": "{:,.2f}",
-                    "Ask": "{:,.2f}",
-                    "Ask Qty": "{:,d}",
-                    "LTP": "{:,.2f}",
-                    "Chg": "{:+.2f}",
-                    "Chg %": "{:+.2f}%",
-                    "Volume": "{:,d}",
-                    "OI": "{:,d}",
-                    "OI Chg": "{:+,.0f}",
-                    "IV": "{:.2f}",
-                }
-            ),
-            width="stretch",
-            hide_index=True,
-            height=min(310, max(130, (len(mw_df) + 1) * 36)),
+    excel_table_html = f'<div class="odin-excel-wrap"><table class="odin-excel-grid"><thead><tr>{th_html}</tr></thead><tbody>' + "".join(tr_parts) + "</tbody></table></div>"
+    st.markdown(excel_table_html, unsafe_allow_html=True)
+
+    # Sync dropdown with active arrow-selected row
+    active_lbl = scrip_labels[st.session_state["odin_row_idx"]]
+    if st.session_state.get("odin_sel_scrip") != active_lbl:
+        st.session_state["odin_sel_scrip"] = active_lbl
+
+    st.markdown(
+        '<div class="odin-bar-hdr"><span>⚡ ODIN RAPID ORDER ENTRY (F1 BUY / F2 SELL)</span><span>Instant Paper Execution</span></div>',
+        unsafe_allow_html=True,
+    )
+
+    oc1, oc2, oc3, oc4, oc5, oc6 = st.columns([2.1, 0.9, 0.75, 0.9, 0.85, 0.85], vertical_alignment="bottom")
+    with oc1:
+        sel_scrip_lbl = st.selectbox("Select Watchlist Contract", scrip_labels, key="odin_sel_scrip")
+        idx_from_dd = scrip_labels.index(sel_scrip_lbl)
+        if idx_from_dd != st.session_state["odin_row_idx"]:
+            st.session_state["odin_row_idx"] = idx_from_dd
+    sel_meta = scrip_lookup[sel_scrip_lbl]
+    with oc2:
+        odin_otype = st.selectbox("Order Type", ["MARKET", "LIMIT", "STOP"], key="odin_ord_type")
+    with oc3:
+        odin_lots = st.number_input("Lots", min_value=1, value=1, step=1, key="odin_ord_lots")
+    with oc4:
+        def_px = max(float(sel_meta["ltp"]), 0.05)
+        odin_px = st.number_input(
+            "Price",
+            min_value=0.05,
+            value=def_px,
+            step=0.05,
+            format="%.2f",
+            disabled=(odin_otype == "MARKET"),
+            key=f"odin_ord_px_{sel_scrip_lbl}_{odin_otype}",
         )
+    exec_price = def_px if odin_otype == "MARKET" else float(odin_px)
 
-        # --- PANEL 2: DOCKED ODIN F1 BUY / F2 SELL ORDER ENTRY BAR ---
-        st.markdown(
-            '<div class="odin-bar-hdr"><span>⚡ ODIN RAPID ORDER ENTRY (F1 BUY / F2 SELL)</span><span>Instant Paper Execution</span></div>',
-            unsafe_allow_html=True,
+    if hotkey_side:
+        execute_nse_terminal_order(
+            sel_meta["symbol"],
+            sel_meta["expiry"],
+            sel_meta["strike"],
+            sel_meta["opt_type"],
+            hotkey_side,
+            odin_otype,
+            int(odin_lots),
+            exec_price,
         )
+        st.toast(f"{hotkey_side} {odin_lots} Lots {sel_scrip_lbl} @ ₹{exec_price:.2f}", icon="⚡")
+        st.rerun(scope="app")
 
-        oc1, oc2, oc3, oc4, oc5, oc6 = st.columns([2.1, 0.9, 0.75, 0.9, 0.85, 0.85], vertical_alignment="bottom")
-        with oc1:
-            sel_scrip_lbl = st.selectbox("Select Watchlist Contract", scrip_labels, key="odin_sel_scrip")
-        sel_meta = scrip_lookup[sel_scrip_lbl]
-        with oc2:
-            odin_otype = st.selectbox("Order Type", ["MARKET", "LIMIT", "STOP"], key="odin_ord_type")
-        with oc3:
-            odin_lots = st.number_input("Lots", min_value=1, value=1, step=1, key="odin_ord_lots")
-        with oc4:
-            def_px = max(float(sel_meta["ltp"]), 0.05)
-            odin_px = st.number_input(
-                "Price",
-                min_value=0.05,
-                value=def_px,
-                step=0.05,
-                format="%.2f",
-                disabled=(odin_otype == "MARKET"),
-                key=f"odin_ord_px_{sel_scrip_lbl}_{odin_otype}",
+    with oc5:
+        if st.button("F1 BUY", key="odin_f1_buy", width="stretch"):
+            execute_nse_terminal_order(
+                sel_meta["symbol"],
+                sel_meta["expiry"],
+                sel_meta["strike"],
+                sel_meta["opt_type"],
+                "BUY",
+                odin_otype,
+                int(odin_lots),
+                exec_price,
             )
-        exec_price = def_px if odin_otype == "MARKET" else float(odin_px)
-        with oc5:
-            if st.button("F1 BUY", key="odin_f1_buy", width="stretch"):
-                execute_nse_terminal_order(
-                    sel_meta["symbol"],
-                    sel_meta["expiry"],
-                    sel_meta["strike"],
-                    sel_meta["opt_type"],
-                    "BUY",
-                    odin_otype,
-                    int(odin_lots),
-                    exec_price,
-                )
-                st.toast(f"F1 BUY {odin_lots} Lots {sel_scrip_lbl} @ ₹{exec_price:.2f}", icon="🔵")
-                st.rerun(scope="app")
-        with oc6:
-            if st.button("F2 SELL", key="odin_f2_sell", width="stretch"):
-                execute_nse_terminal_order(
-                    sel_meta["symbol"],
-                    sel_meta["expiry"],
-                    sel_meta["strike"],
-                    sel_meta["opt_type"],
-                    "SELL",
-                    odin_otype,
-                    int(odin_lots),
-                    exec_price,
-                )
-                st.toast(f"F2 SELL {odin_lots} Lots {sel_scrip_lbl} @ ₹{exec_price:.2f}", icon="🔴")
-                st.rerun(scope="app")
-
-        # --- PANEL 3: DOCKED NET POSITIONS & MTM STRIP ---
-        open_df, tot_open_mtm = collect_nse_open_positions()
-        ob_all_df = pd.DataFrame(st.session_state["nse_orderbook"])
-        tot_realized = float(pd.to_numeric(ob_all_df["Realized P&L"], errors="coerce").fillna(0.0).sum()) if not ob_all_df.empty else 0.0
-
-        p_hdr_l, p_hdr_r = st.columns([3.5, 1.0], vertical_alignment="center")
-        with p_hdr_l:
-            st.markdown(
-                f"#### 📊 ODIN Net Positions ({len(open_df)}) &nbsp;·&nbsp; Open MTM: **₹{tot_open_mtm:+,.2f}** &nbsp;·&nbsp; Realized: **₹{tot_realized:+,.2f}**"
+            st.toast(f"F1 BUY {odin_lots} Lots {sel_scrip_lbl} @ ₹{exec_price:.2f}", icon="🔵")
+            st.rerun(scope="app")
+    with oc6:
+        if st.button("F2 SELL", key="odin_f2_sell", width="stretch"):
+            execute_nse_terminal_order(
+                sel_meta["symbol"],
+                sel_meta["expiry"],
+                sel_meta["strike"],
+                sel_meta["opt_type"],
+                "SELL",
+                odin_otype,
+                int(odin_lots),
+                exec_price,
             )
-        with p_hdr_r:
-            if not open_df.empty:
-                if st.button("🛑 Square Off All", key="odin_sq_all", width="stretch"):
-                    for _, op in open_df.iterrows():
-                        cur_q = int(op["Net Lots"])
-                        sq_side = "SELL" if cur_q > 0 else "BUY"
-                        sq_lots = abs(cur_q)
-                        lp = float(op["Live LTP"])
-                        lot_s = int(op["Lot Size"])
-                        realized = calc_realized_pnl(cur_q, float(op["Avg Entry"]), 0, lp, lot_s)
-                        apply_nse_leg_order(op["state_key"], int(op["Strike"]), op["Type"], 0, 0.0, lp)
-                        log_nse_order(op["Symbol"], op["Expiry"], int(op["Strike"]), op["Type"], sq_side, "SQUARE OFF", sq_lots, lot_s, lp, "FULL EXIT", realized)
-                    st.rerun(scope="app")
-
-        if open_df.empty:
-            st.info("No open NSE positions. Use **F1 BUY** or **F2 SELL** above to take an instant paper position.")
-        else:
-            disp_open = open_df[["Symbol", "Expiry", "Strike", "Type", "Side", "Net Lots", "Lot Size", "Total Qty", "Avg Entry", "Live LTP", "Open MTM (₹)"]]
-            st.dataframe(
-                disp_open.style.format(
-                    {
-                        "Strike": "{:,.0f}",
-                        "Net Lots": "{:+,d}",
-                        "Lot Size": "{:,d}",
-                        "Total Qty": "{:,d}",
-                        "Avg Entry": "₹{:,.2f}",
-                        "Live LTP": "₹{:,.2f}",
-                        "Open MTM (₹)": "₹{:+,.2f}",
-                    }
-                ),
-                width="stretch",
-                hide_index=True,
-                height=min(240, max(110, (len(disp_open) + 1) * 36)),
-            )
-
-    render_odin_terminal_workspace()
+            st.toast(f"F2 SELL {odin_lots} Lots {sel_scrip_lbl} @ ₹{exec_price:.2f}", icon="🔴")
+            st.rerun(scope="app")
 
 # =====================================================================
 # TAB 3: DELTA CALCULATION (Auto-Restores Open Index + No Steppers)
@@ -1291,7 +1371,23 @@ else:
     m3.metric("REALIZED P&L", f"₹{realized_sum:+,.2f}")
     m4.metric("NET MTM P&L", f"₹{net_mtm:+,.2f}")
 
-    st.markdown(f"#### 🟢 Open NSE Positions ({len(open_df)})")
+    hdr_o1, hdr_o2 = st.columns([3.5, 1.0], vertical_alignment="center")
+    with hdr_o1:
+        st.markdown(f"#### 🟢 Open NSE Positions ({len(open_df)})")
+    with hdr_o2:
+        if not open_df.empty:
+            if st.button("🛑 Square Off All", key="ob_nse_sq_all", width="stretch"):
+                for _, op in open_df.iterrows():
+                    cur_q = int(op["Net Lots"])
+                    sq_side = "SELL" if cur_q > 0 else "BUY"
+                    sq_lots = abs(cur_q)
+                    lp = float(op["Live LTP"])
+                    lot_s = int(op["Lot Size"])
+                    realized = calc_realized_pnl(cur_q, float(op["Avg Entry"]), 0, lp, lot_s)
+                    apply_nse_leg_order(op["state_key"], int(op["Strike"]), op["Type"], 0, 0.0, lp)
+                    log_nse_order(op["Symbol"], op["Expiry"], int(op["Strike"]), op["Type"], sq_side, "SQUARE OFF", sq_lots, lot_s, lp, "FULL EXIT", realized)
+                st.rerun(scope="app")
+
     if not open_df.empty:
         st.dataframe(open_df.drop(columns=["state_key"]), width="stretch", hide_index=True)
     else:
