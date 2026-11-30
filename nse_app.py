@@ -1,9 +1,10 @@
 import datetime
 import hmac
-from pathlib import Path
 import time
+from pathlib import Path
 from zoneinfo import ZoneInfo
 import pandas as pd
+import requests
 import streamlit as st
 from nse import NSE
 
@@ -15,12 +16,13 @@ def now_ist() -> datetime.datetime:
 
 
 st.set_page_config(
-    page_title="NSE Terminal | Live Chain, Delta & Orderbook",
+    page_title="NSE Terminal | Live Chain, ODIN Desk, Delta & Orderbook",
     page_icon="🇮🇳",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
 
+# Flush queued widget state updates BEFORE rendering widgets
 if "pending_widget_sync" in st.session_state:
     _pending = st.session_state.pop("pending_widget_sync", {})
     for _wk, _wv in _pending.items():
@@ -98,11 +100,15 @@ st.markdown(
         border-radius: 0px !important;
         color: #94A3B8 !important;
         font-weight: 600 !important;
-        font-size: 0.92rem !important;
+        font-size: 0.90rem !important;
         height: 40px !important;
         min-height: 40px !important;
         white-space: nowrap !important;
         box-shadow: none !important;
+    }
+    div[class*="st-key-top_tab_"] button:hover {
+        color: #F8FAFC !important;
+        border-bottom: 3px solid #475569 !important;
     }
     div[data-testid="stColumn"]:has(.active-tab-marker) div[class*="st-key-top_tab_"] button {
         color: #F59E0B !important;
@@ -134,6 +140,40 @@ st.markdown(
         margin-top: 8px;
         margin-bottom: 12px;
     }
+    /* ODIN Docked Order Strip */
+    .odin-bar-hdr {
+        background: linear-gradient(90deg, #132238 0%, #1B3152 100%);
+        border: 1px solid #2D4263;
+        border-radius: 7px;
+        padding: 6px 12px;
+        font-size: 0.82rem;
+        font-weight: 700;
+        color: #93C5FD;
+        margin-bottom: 8px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    div[class*="st-key-odin_f1_buy"] button {
+        background-color: #1D4ED8 !important;
+        border: 1px solid #3B82F6 !important;
+        color: #FFFFFF !important;
+        font-weight: 800 !important;
+        height: 38px !important;
+    }
+    div[class*="st-key-odin_f1_buy"] button:hover {
+        background-color: #1E40AF !important;
+    }
+    div[class*="st-key-odin_f2_sell"] button {
+        background-color: #DC2626 !important;
+        border: 1px solid #EF4444 !important;
+        color: #FFFFFF !important;
+        font-weight: 800 !important;
+        height: 38px !important;
+    }
+    div[class*="st-key-odin_f2_sell"] button:hover {
+        background-color: #B91C1C !important;
+    }
     div[class*="st-key-btn_buy_"] button {
         background-color: #16A34A !important;
         border: 1px solid #22C55E !important;
@@ -155,6 +195,12 @@ st.markdown(
         min-height: 30px !important;
         padding: 0 4px !important;
         border-radius: 5px !important;
+    }
+    div[class*="st-key-nse_exit_all_"] button {
+        background-color: #B45309 !important;
+        border: 1.5px solid #F59E0B !important;
+        color: #FFFFFF !important;
+        font-weight: 800 !important;
     }
     .ladder-strike-cell {
         background-color: #1B2A4A;
@@ -259,11 +305,52 @@ def get_nse_client():
     return NSE(download_folder=DATA_DIR)
 
 
+@st.cache_resource
+def get_nse_http_session():
+    sess = requests.Session()
+    sess.headers.update(
+        {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept": "application/json, text/plain, */*",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Referer": "https://www.nseindia.com/option-chain",
+            "Origin": "https://www.nseindia.com",
+            "Connection": "keep-alive",
+        }
+    )
+    try:
+        sess.get("https://www.nseindia.com", timeout=8)
+        sess.get("https://www.nseindia.com/option-chain", timeout=8)
+    except Exception:
+        pass
+    return sess
+
+
+def _fetch_nse_option_chain_json(symbol: str) -> dict:
+    sess = get_nse_http_session()
+    api_url = f"https://www.nseindia.com/api/option-chain-indices?symbol={symbol}"
+    resp = sess.get(api_url, timeout=10)
+    if resp.status_code in (401, 403):
+        # Refresh session cookies once and retry
+        sess.get("https://www.nseindia.com/option-chain", timeout=8)
+        resp = sess.get(api_url, timeout=10)
+    resp.raise_for_status()
+    return resp.json()
+
+
 @st.cache_data(ttl=4)
 def fetch_nse_chain(symbol: str, selected_expiry: str):
     try:
-        nse = get_nse_client()
-        raw = nse.option_chain(symbol)
+        try:
+            raw = _fetch_nse_option_chain_json(symbol)
+        except Exception:
+            nse = get_nse_client()
+            raw = nse.option_chain(symbol)
+
         records = raw.get("records", {})
         filtered = raw.get("filtered", {})
         exps = records.get("expiryDates", [])
@@ -396,26 +483,96 @@ def calc_avg_entry(prev_qty: int, prev_entry: float, new_qty: int, edited_entry:
 def log_nse_order(symbol, expiry, strike, opt_type, action, order_type, lots, lot_sz, price, tag, realized=0.0):
     if lots <= 0:
         return
-    st.session_state["nse_orderbook"].insert(0, {
-        "Order ID": f"NSE-{len(st.session_state['nse_orderbook']) + 1001}",
-        "Time": now_ist().strftime("%H:%M:%S"),
-        "Symbol": symbol,
-        "Expiry": expiry,
-        "Strike": int(strike),
-        "Type": opt_type,
-        "Action": action,
-        "Order Type": order_type,
-        "Lots": int(lots),
-        "Lot Size": int(lot_sz),
-        "Total Qty": int(lots) * int(lot_sz),
-        "Price": round(float(price), 2),
-        "Value (₹)": round(float(price) * int(lots) * int(lot_sz), 2),
-        "Realized P&L": 0.0 if pd.isna(realized) else round(float(realized), 2),
-        "Tag": tag,
-        "Status": "EXECUTED",
-    })
+    st.session_state["nse_orderbook"].insert(
+        0,
+        {
+            "Order ID": f"NSE-{len(st.session_state['nse_orderbook']) + 1001}",
+            "Time": now_ist().strftime("%H:%M:%S"),
+            "Symbol": symbol,
+            "Expiry": expiry,
+            "Strike": int(strike),
+            "Type": opt_type,
+            "Action": action,
+            "Order Type": order_type,
+            "Lots": int(lots),
+            "Lot Size": int(lot_sz),
+            "Total Qty": int(lots) * int(lot_sz),
+            "Price": round(float(price), 2),
+            "Value (₹)": round(float(price) * int(lots) * int(lot_sz), 2),
+            "Realized P&L": 0.0 if pd.isna(realized) else round(float(realized), 2),
+            "Tag": tag,
+            "Status": "EXECUTED",
+        },
+    )
     st.session_state["nse_last_sym"] = symbol
     st.session_state["nse_last_exp"] = expiry
+
+
+def ensure_nse_delta_df(symbol: str, expiry: str, strike_cnt: int = 5):
+    state_key = f"nse_delta_df_{symbol}_{expiry}"
+    if state_key not in st.session_state:
+        step_v = NSE_INDICES[symbol]["step"]
+        ch = fetch_nse_chain(symbol, expiry)
+        smap = ch.get("strikes_map", {}) if ch.get("ok") else {}
+        spot_v = float(ch.get("spot") or 25850.0)
+        atm_v = int(round(spot_v / step_v) * step_v)
+        strikes = [atm_v + i * step_v for i in range(-strike_cnt, strike_cnt + 1)]
+        rows = []
+        for s in strikes:
+            it = smap.get(s, {})
+            rows.append(
+                {
+                    "CE Qty": 0,
+                    "CE Entry": 0.0,
+                    "CE LTP": float(it.get("CE", {}).get("lastPrice") or 0.0),
+                    "STRIKE": s,
+                    "PE LTP": float(it.get("PE", {}).get("lastPrice") or 0.0),
+                    "PE Entry": 0.0,
+                    "PE Qty": 0,
+                }
+            )
+        st.session_state[state_key] = pd.DataFrame(rows)
+    return state_key
+
+
+def execute_nse_terminal_order(symbol: str, expiry: str, strike: int, opt_type: str, side: str, order_type: str, lots: int, price: float):
+    state_key = ensure_nse_delta_df(symbol, expiry)
+    df_t = st.session_state[state_key].copy()
+    lot_sz = int(st.session_state.get(f"nse_lot_{symbol}", NSE_INDICES[symbol]["lot"]))
+    q_col = "CE Qty" if opt_type == "CE" else "PE Qty"
+    e_col = "CE Entry" if opt_type == "CE" else "PE Entry"
+    l_col = "CE LTP" if opt_type == "CE" else "PE LTP"
+
+    match = df_t[df_t["STRIKE"] == int(strike)]
+    if match.empty:
+        new_row = {"CE Qty": 0, "CE Entry": 0.0, "CE LTP": 0.0, "STRIKE": int(strike), "PE LTP": 0.0, "PE Entry": 0.0, "PE Qty": 0}
+        df_t = pd.concat([df_t, pd.DataFrame([new_row])], ignore_index=True).sort_values("STRIKE").reset_index(drop=True)
+        match = df_t[df_t["STRIKE"] == int(strike)]
+
+    idx = match.index[0]
+    cur_q = int(df_t.at[idx, q_col] or 0)
+    cur_e = float(df_t.at[idx, e_col] or 0.0)
+    new_q = cur_q + (int(lots) if side == "BUY" else -int(lots))
+    _, _, tag = classify_transition(cur_q, new_q)
+    new_avg = calc_avg_entry(cur_q, cur_e, new_q, cur_e, float(price))
+    realized = calc_realized_pnl(cur_q, cur_e, new_q, float(price), lot_sz)
+
+    df_t.at[idx, q_col] = int(new_q)
+    df_t.at[idx, e_col] = float(new_avg)
+    if price > 0:
+        df_t.at[idx, l_col] = float(price)
+    st.session_state[state_key] = df_t
+
+    pending = st.session_state.setdefault("pending_widget_sync", {})
+    if opt_type == "CE":
+        pending[f"nse_ceq_{state_key}_{int(strike)}"] = int(new_q)
+        pending[f"nse_cee_{state_key}_{int(strike)}"] = float(new_avg)
+    else:
+        pending[f"nse_peq_{state_key}_{int(strike)}"] = int(new_q)
+        pending[f"nse_pee_{state_key}_{int(strike)}"] = float(new_avg)
+    st.session_state["nse_skip_reconcile"] = True
+
+    log_nse_order(symbol, expiry, strike, opt_type, side, order_type, int(lots), lot_sz, float(price), tag or "ORDER", realized)
 
 
 def apply_nse_leg_order(state_key: str, strike: int, opt_type: str, new_qty: int, new_entry: float, exec_px: float):
@@ -443,12 +600,51 @@ def apply_nse_leg_order(state_key: str, strike: int, opt_type: str, new_qty: int
     st.session_state["nse_skip_reconcile"] = True
 
 
+def collect_nse_open_positions():
+    open_rows = []
+    open_mtm_sum = 0.0
+    for k, val in st.session_state.items():
+        if k.startswith("nse_delta_df_") and isinstance(val, pd.DataFrame):
+            parts = k.replace("nse_delta_df_", "", 1).split("_", 1)
+            sym, exp = parts[0], (parts[1] if len(parts) > 1 else "")
+            lot_s = int(st.session_state.get(f"nse_lot_{sym}", NSE_INDICES.get(sym, {}).get("lot", 65)))
+            ch = fetch_nse_chain(sym, exp)
+            smap = ch.get("strikes_map", {}) if ch.get("ok") else {}
+            for _, r in val.iterrows():
+                s_i = int(round(float(r["STRIKE"])))
+                for ot, qc, ec, lc in (("CE", "CE Qty", "CE Entry", "CE LTP"), ("PE", "PE Qty", "PE Entry", "PE LTP")):
+                    nq = int(r.get(qc) or 0)
+                    if nq != 0:
+                        ae = float(r.get(ec) or 0.0)
+                        live_px = float(smap.get(s_i, {}).get(ot, {}).get("lastPrice") or r.get(lc) or ae)
+                        mtm = round((live_px - ae) * nq * lot_s, 2)
+                        open_mtm_sum += mtm
+                        open_rows.append(
+                            {
+                                "state_key": k,
+                                "Symbol": sym,
+                                "Expiry": exp,
+                                "Strike": s_i,
+                                "Type": ot,
+                                "Side": "BUY" if nq > 0 else "SELL",
+                                "Net Lots": nq,
+                                "Lot Size": lot_s,
+                                "Total Qty": abs(nq) * lot_s,
+                                "Avg Entry": round(ae, 2),
+                                "Live LTP": round(live_px, 2),
+                                "Open MTM (₹)": mtm,
+                            }
+                        )
+    return pd.DataFrame(open_rows), round(open_mtm_sum, 2)
+
+
 # Session Defaults
 st.session_state.setdefault("nse_tab", "NSE Live")
 st.session_state.setdefault("nse_orderbook", [])
 st.session_state.setdefault("nse_capital", 1000000.0)
 st.session_state.setdefault("nse_ticket", None)
 st.session_state.setdefault("nse_skip_reconcile", False)
+st.session_state.setdefault("odin_watchlist", [])
 
 
 def close_nse_ticket():
@@ -503,11 +699,15 @@ def show_nse_ticket():
         st.rerun(scope="app")
 
 
-# Top Nav
-nav_cols = st.columns([1.5, 0.9, 1.1, 1.3, 4.2, 1.0], vertical_alignment="center")
+# =====================================================================
+# TOP NAVIGATION BAR (NSE Live | Terminal | Delta Calculation | Orderbook)
+# =====================================================================
+nav_cols = st.columns([1.45, 0.85, 0.85, 1.15, 1.15, 3.55, 1.0], vertical_alignment="center")
 with nav_cols[0]:
     st.markdown('<div class="brand-title">🇮🇳 NSE TERMINAL</div>', unsafe_allow_html=True)
-for idx, t_name in enumerate(["NSE Live", "Delta Calculation", "Orderbook"]):
+
+TABS = ["NSE Live", "Terminal", "Delta Calculation", "Orderbook"]
+for idx, t_name in enumerate(TABS):
     with nav_cols[idx + 1]:
         if st.session_state["nse_tab"] == t_name:
             st.markdown('<div class="active-tab-marker"></div>', unsafe_allow_html=True)
@@ -516,7 +716,8 @@ for idx, t_name in enumerate(["NSE Live", "Delta Calculation", "Orderbook"]):
             st.session_state["nse_tab"] = t_name
             st.session_state["nse_ticket"] = None
             st.rerun()
-with nav_cols[5]:
+
+with nav_cols[6]:
     if st.button("🔄 REFRESH", key="nse_hdr_ref", width="stretch"):
         st.cache_data.clear()
         st.rerun()
@@ -528,7 +729,7 @@ modal_open = st.session_state.get("nse_ticket") is not None
 
 c1, c2, c3, c4, c5 = st.columns([1.0, 1.0, 0.9, 1.2, 2.9], vertical_alignment="bottom")
 with c1:
-    strike_cnt = st.selectbox("Strikes (±)", [3, 5, 7, 10], index=1)
+    strike_cnt = st.selectbox("Strikes (±)", [3, 5, 7, 10, 12], index=1)
 with c2:
     st.markdown('<div class="ctrl-micro-label">Stream</div>', unsafe_allow_html=True)
     auto_stream = st.toggle("Auto-Refresh", value=True)
@@ -538,6 +739,9 @@ with c4:
     st.markdown('<div class="ctrl-micro-label">IST Clock</div>', unsafe_allow_html=True)
     st.markdown(f'<div class="status-pill">🟢 {now_ist().strftime("%H:%M:%S")} IST</div>', unsafe_allow_html=True)
 
+# =====================================================================
+# TAB 1: NSE LIVE (OI Change + IV + PCR + Highlighted ATM Strike)
+# =====================================================================
 if active_tab == "NSE Live":
     with c5:
         s1, s2 = st.columns(2, vertical_alignment="bottom")
@@ -554,6 +758,7 @@ if active_tab == "NSE Live":
         if not d.get("ok"):
             st.warning(f"NSE API notice: {d.get('error', 'Unable to fetch')}")
             return
+
         spot = d["spot"]
         step = NSE_INDICES[nse_sym]["step"]
         atm = int(round(spot / step) * step) if spot else 0
@@ -565,7 +770,7 @@ if active_tab == "NSE Live":
         m2.metric("ATM STRIKE", f"{atm:,}")
         m3.metric("TOTAL CE OI", f"{d['tot_ce']:,}")
         m4.metric("TOTAL PE OI", f"{d['tot_pe']:,}")
-        m5.metric("PCR", f"{pcr:.2f}")
+        m5.metric("PCR", f"{pcr:.2f}", "Bullish" if pcr >= 1.0 else "Bearish")
         m6.metric("MAX PAIN", f"{mp:,}")
 
         strikes = [atm + i * step for i in range(-strike_cnt, strike_cnt + 1)] if atm else sorted(d["strikes_map"].keys())[:11]
@@ -573,22 +778,338 @@ if active_tab == "NSE Live":
         for s in strikes:
             item = d["strikes_map"].get(s, {})
             ce, pe = item.get("CE", {}), item.get("PE", {})
-            rows.append({
-                "CE OI": ce.get("openInterest", 0),
-                "CE CHG": direct_price_change(ce),
-                "CE LTP": ce.get("lastPrice", 0.0),
-                "STRIKE": s,
-                "PE LTP": pe.get("lastPrice", 0.0),
-                "PE CHG": direct_price_change(pe),
-                "PE OI": pe.get("openInterest", 0),
-            })
-        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True, height=490)
+            rows.append(
+                {
+                    "CE OI": ce.get("openInterest", 0),
+                    "CE OI CHG": ce.get("changeinOpenInterest", 0),
+                    "CE VOL": ce.get("totalTradedVolume", 0),
+                    "CE IV": ce.get("impliedVolatility", 0.0),
+                    "CE CHG": direct_price_change(ce),
+                    "CE LTP": ce.get("lastPrice", 0.0),
+                    "STRIKE": s,
+                    "PE LTP": pe.get("lastPrice", 0.0),
+                    "PE CHG": direct_price_change(pe),
+                    "PE IV": pe.get("impliedVolatility", 0.0),
+                    "PE VOL": pe.get("totalTradedVolume", 0),
+                    "PE OI CHG": pe.get("changeinOpenInterest", 0),
+                    "PE OI": pe.get("openInterest", 0),
+                }
+            )
+
+        df = pd.DataFrame(rows)
+
+        def style_nse_chain(row):
+            styles = [""] * len(row)
+            if int(row["STRIKE"]) == atm:
+                styles = ["background-color: #423618; color: #FDE68A; font-weight: bold"] * len(row)
+            else:
+                strike_idx = df.columns.get_loc("STRIKE")
+                styles[strike_idx] = "background-color: #1B2A4A; font-weight: bold; color: #38BDF8"
+
+            for col_name in ("CE CHG", "PE CHG", "CE OI CHG", "PE OI CHG"):
+                idx = df.columns.get_loc(col_name)
+                val = row[col_name]
+                if isinstance(val, (int, float)):
+                    if val > 0:
+                        styles[idx] += "; color: #4ADE80; font-weight: 700"
+                    elif val < 0:
+                        styles[idx] += "; color: #F87171; font-weight: 700"
+            return styles
+
+        st.dataframe(
+            df.style.apply(style_nse_chain, axis=1).format(
+                {
+                    "CE OI": "{:,.0f}",
+                    "CE OI CHG": "{:+,.0f}",
+                    "CE VOL": "{:,.0f}",
+                    "CE IV": "{:.2f}",
+                    "CE CHG": "{:+.2f}",
+                    "CE LTP": "{:,.2f}",
+                    "STRIKE": "{:,.0f}",
+                    "PE LTP": "{:,.2f}",
+                    "PE CHG": "{:+.2f}",
+                    "PE IV": "{:.2f}",
+                    "PE VOL": "{:,.0f}",
+                    "PE OI CHG": "{:+,.0f}",
+                    "PE OI": "{:,.0f}",
+                },
+                na_rep="-",
+            ),
+            width="stretch",
+            hide_index=True,
+            height=500,
+        )
 
     render_nse_live_view()
 
+# =====================================================================
+# TAB 2: ODIN-STYLE TERMINAL DESK (Market Watch + F1/F2 Order Bar + Positions)
+# =====================================================================
+elif active_tab == "Terminal":
+    with c5:
+        t1, t2 = st.columns(2, vertical_alignment="bottom")
+        with t1:
+            term_sym = st.selectbox("Default Index", list(NSE_INDICES.keys()), index=0, key="odin_idx_dd")
+        term_init = fetch_nse_chain(term_sym, "AUTO")
+        with t2:
+            term_exp_opts = term_init["expiries"] if (term_init.get("ok") and term_init.get("expiries")) else ["01-Dec-2026"]
+            term_exp = st.selectbox("Default Expiry", term_exp_opts, index=0, key=f"odin_exp_dd_{term_sym}")
+
+    # Seed ODIN Market Watchlist around ATM if empty
+    if not st.session_state["odin_watchlist"]:
+        step0 = NSE_INDICES[term_sym]["step"]
+        spot0 = float(term_init.get("spot") or 25850.0)
+        atm0 = int(round(spot0 / step0) * step0)
+        seed_items = []
+        for offset in (-1, 0, 1):
+            st_k = atm0 + offset * step0
+            seed_items.append({"symbol": term_sym, "expiry": term_exp, "strike": st_k, "opt_type": "CE"})
+            seed_items.append({"symbol": term_sym, "expiry": term_exp, "strike": st_k, "opt_type": "PE"})
+        st.session_state["odin_watchlist"] = seed_items
+
+    # Add Scrip to ODIN Market Watch
+    with st.expander("➕ Add Scrip to ODIN Market Watch", expanded=False):
+        aw1, aw2, aw3, aw4, aw5 = st.columns([1.0, 1.2, 1.0, 0.8, 1.0], vertical_alignment="bottom")
+        with aw1:
+            add_sym = st.selectbox("Index", list(NSE_INDICES.keys()), key="odin_add_sym")
+        add_ch = fetch_nse_chain(add_sym, "AUTO")
+        add_exps = add_ch["expiries"] if (add_ch.get("ok") and add_ch.get("expiries")) else [term_exp]
+        with aw2:
+            add_exp = st.selectbox("Expiry", add_exps, key=f"odin_add_exp_{add_sym}")
+        with aw3:
+            add_step = NSE_INDICES[add_sym]["step"]
+            add_atm = int(round(float(add_ch.get("spot") or 25850.0) / add_step) * add_step)
+            add_strike = st.number_input("Strike", min_value=100, value=add_atm, step=add_step, key=f"odin_add_str_{add_sym}")
+        with aw4:
+            add_type = st.selectbox("Opt Type", ["CE", "PE"], key="odin_add_type")
+        with aw5:
+            if st.button("Add Scrip", type="primary", width="stretch"):
+                entry = {"symbol": add_sym, "expiry": add_exp, "strike": int(add_strike), "opt_type": add_type}
+                if entry not in st.session_state["odin_watchlist"]:
+                    st.session_state["odin_watchlist"].append(entry)
+                st.rerun()
+
+    @st.fragment(run_every=refresh_sec if auto_stream else None)
+    def render_odin_terminal_workspace():
+        wlist = st.session_state["odin_watchlist"]
+        # Cache chains by (symbol, expiry) so multiple rows share one fetch
+        chain_cache = {}
+        for item in wlist:
+            key_se = (item["symbol"], item["expiry"])
+            if key_se not in chain_cache:
+                chain_cache[key_se] = fetch_nse_chain(item["symbol"], item["expiry"])
+
+        mw_rows = []
+        scrip_labels = []
+        scrip_lookup = {}
+
+        for idx_w, item in enumerate(wlist):
+            sym_w, exp_w, str_w, opt_w = item["symbol"], item["expiry"], int(item["strike"]), item["opt_type"]
+            ch_w = chain_cache.get((sym_w, exp_w), {})
+            leg = ch_w.get("strikes_map", {}).get(str_w, {}).get(opt_w, {}) if ch_w.get("ok") else {}
+
+            ltp_v = float(leg.get("lastPrice") or 0.0)
+            chg_v = float(direct_price_change(leg) or 0.0)
+            pchg_v = float(leg.get("pChange") or 0.0)
+            bid_p = float(leg.get("bidprice") or ltp_v)
+            bid_q = int(leg.get("bidQty") or 0)
+            ask_p = float(leg.get("askPrice") or ltp_v)
+            ask_q = int(leg.get("askQty") or 0)
+            vol_v = int(leg.get("totalTradedVolume") or 0)
+            oi_v = int(leg.get("openInterest") or 0)
+            oichg_v = int(leg.get("changeinOpenInterest") or 0)
+            iv_v = float(leg.get("impliedVolatility") or 0.0)
+
+            lbl = f"{sym_w} {exp_w} {str_w:,} {opt_w}"
+            scrip_labels.append(lbl)
+            scrip_lookup[lbl] = {
+                "symbol": sym_w,
+                "expiry": exp_w,
+                "strike": str_w,
+                "opt_type": opt_w,
+                "ltp": ltp_v,
+            }
+
+            mw_rows.append(
+                {
+                    "Exch": "NFO",
+                    "Symbol": sym_w,
+                    "Expiry": exp_w,
+                    "Strike": str_w,
+                    "Type": opt_w,
+                    "Bid Qty": bid_q,
+                    "Bid": bid_p,
+                    "Ask": ask_p,
+                    "Ask Qty": ask_q,
+                    "LTP": ltp_v,
+                    "Chg": chg_v,
+                    "Chg %": pchg_v,
+                    "Volume": vol_v,
+                    "OI": oi_v,
+                    "OI Chg": oichg_v,
+                    "IV": iv_v,
+                }
+            )
+
+        # --- PANEL 1: ODIN MARKET WATCH GRID ---
+        st.markdown(
+            f'<div class="odin-bar-hdr"><span>📺 ODIN MARKET WATCH (NFO OPTIONS)</span><span>Sync: {now_ist().strftime("%H:%M:%S")} IST</span></div>',
+            unsafe_allow_html=True,
+        )
+
+        mw_df = pd.DataFrame(mw_rows)
+
+        def style_odin_mw(row):
+            styles = [""] * len(row)
+            for col_n in ("Chg", "Chg %", "OI Chg"):
+                c_idx = mw_df.columns.get_loc(col_n)
+                v = row[col_n]
+                if isinstance(v, (int, float)):
+                    if v > 0:
+                        styles[c_idx] = "color: #4ADE80; font-weight: 700"
+                    elif v < 0:
+                        styles[c_idx] = "color: #F87171; font-weight: 700"
+            ltp_idx = mw_df.columns.get_loc("LTP")
+            styles[ltp_idx] = "background-color: #162642; color: #F8FAFC; font-weight: 800"
+            return styles
+
+        st.dataframe(
+            mw_df.style.apply(style_odin_mw, axis=1).format(
+                {
+                    "Strike": "{:,.0f}",
+                    "Bid Qty": "{:,d}",
+                    "Bid": "{:,.2f}",
+                    "Ask": "{:,.2f}",
+                    "Ask Qty": "{:,d}",
+                    "LTP": "{:,.2f}",
+                    "Chg": "{:+.2f}",
+                    "Chg %": "{:+.2f}%",
+                    "Volume": "{:,d}",
+                    "OI": "{:,d}",
+                    "OI Chg": "{:+,.0f}",
+                    "IV": "{:.2f}",
+                }
+            ),
+            width="stretch",
+            hide_index=True,
+            height=min(310, max(130, (len(mw_df) + 1) * 36)),
+        )
+
+        # --- PANEL 2: DOCKED ODIN F1 BUY / F2 SELL ORDER ENTRY BAR ---
+        st.markdown(
+            '<div class="odin-bar-hdr"><span>⚡ ODIN RAPID ORDER ENTRY (F1 BUY / F2 SELL)</span><span>Instant Paper Execution</span></div>',
+            unsafe_allow_html=True,
+        )
+
+        oc1, oc2, oc3, oc4, oc5, oc6 = st.columns([2.1, 0.9, 0.75, 0.9, 0.85, 0.85], vertical_alignment="bottom")
+        with oc1:
+            sel_scrip_lbl = st.selectbox("Select Watchlist Contract", scrip_labels, key="odin_sel_scrip")
+        sel_meta = scrip_lookup[sel_scrip_lbl]
+        with oc2:
+            odin_otype = st.selectbox("Order Type", ["MARKET", "LIMIT", "STOP"], key="odin_ord_type")
+        with oc3:
+            odin_lots = st.number_input("Lots", min_value=1, value=1, step=1, key="odin_ord_lots")
+        with oc4:
+            def_px = max(float(sel_meta["ltp"]), 0.05)
+            odin_px = st.number_input(
+                "Price",
+                min_value=0.05,
+                value=def_px,
+                step=0.05,
+                format="%.2f",
+                disabled=(odin_otype == "MARKET"),
+                key=f"odin_ord_px_{sel_scrip_lbl}_{odin_otype}",
+            )
+        exec_price = def_px if odin_otype == "MARKET" else float(odin_px)
+        with oc5:
+            if st.button("F1 BUY", key="odin_f1_buy", width="stretch"):
+                execute_nse_terminal_order(
+                    sel_meta["symbol"],
+                    sel_meta["expiry"],
+                    sel_meta["strike"],
+                    sel_meta["opt_type"],
+                    "BUY",
+                    odin_otype,
+                    int(odin_lots),
+                    exec_price,
+                )
+                st.toast(f"F1 BUY {odin_lots} Lots {sel_scrip_lbl} @ ₹{exec_price:.2f}", icon="🔵")
+                st.rerun(scope="app")
+        with oc6:
+            if st.button("F2 SELL", key="odin_f2_sell", width="stretch"):
+                execute_nse_terminal_order(
+                    sel_meta["symbol"],
+                    sel_meta["expiry"],
+                    sel_meta["strike"],
+                    sel_meta["opt_type"],
+                    "SELL",
+                    odin_otype,
+                    int(odin_lots),
+                    exec_price,
+                )
+                st.toast(f"F2 SELL {odin_lots} Lots {sel_scrip_lbl} @ ₹{exec_price:.2f}", icon="🔴")
+                st.rerun(scope="app")
+
+        # --- PANEL 3: DOCKED NET POSITIONS & MTM STRIP ---
+        open_df, tot_open_mtm = collect_nse_open_positions()
+        ob_all_df = pd.DataFrame(st.session_state["nse_orderbook"])
+        tot_realized = float(pd.to_numeric(ob_all_df["Realized P&L"], errors="coerce").fillna(0.0).sum()) if not ob_all_df.empty else 0.0
+
+        p_hdr_l, p_hdr_r = st.columns([3.5, 1.0], vertical_alignment="center")
+        with p_hdr_l:
+            st.markdown(
+                f"#### 📊 ODIN Net Positions ({len(open_df)}) &nbsp;·&nbsp; Open MTM: **₹{tot_open_mtm:+,.2f}** &nbsp;·&nbsp; Realized: **₹{tot_realized:+,.2f}**"
+            )
+        with p_hdr_r:
+            if not open_df.empty:
+                if st.button("🛑 Square Off All", key="odin_sq_all", width="stretch"):
+                    for _, op in open_df.iterrows():
+                        cur_q = int(op["Net Lots"])
+                        sq_side = "SELL" if cur_q > 0 else "BUY"
+                        sq_lots = abs(cur_q)
+                        lp = float(op["Live LTP"])
+                        lot_s = int(op["Lot Size"])
+                        realized = calc_realized_pnl(cur_q, float(op["Avg Entry"]), 0, lp, lot_s)
+                        apply_nse_leg_order(op["state_key"], int(op["Strike"]), op["Type"], 0, 0.0, lp)
+                        log_nse_order(op["Symbol"], op["Expiry"], int(op["Strike"]), op["Type"], sq_side, "SQUARE OFF", sq_lots, lot_s, lp, "FULL EXIT", realized)
+                    st.rerun(scope="app")
+
+        if open_df.empty:
+            st.info("No open NSE positions. Use **F1 BUY** or **F2 SELL** above to take an instant paper position.")
+        else:
+            disp_open = open_df[["Symbol", "Expiry", "Strike", "Type", "Side", "Net Lots", "Lot Size", "Total Qty", "Avg Entry", "Live LTP", "Open MTM (₹)"]]
+            st.dataframe(
+                disp_open.style.format(
+                    {
+                        "Strike": "{:,.0f}",
+                        "Net Lots": "{:+,d}",
+                        "Lot Size": "{:,d}",
+                        "Total Qty": "{:,d}",
+                        "Avg Entry": "₹{:,.2f}",
+                        "Live LTP": "₹{:,.2f}",
+                        "Open MTM (₹)": "₹{:+,.2f}",
+                    }
+                ),
+                width="stretch",
+                hide_index=True,
+                height=min(240, max(110, (len(disp_open) + 1) * 36)),
+            )
+
+    render_odin_terminal_workspace()
+
+# =====================================================================
+# TAB 3: DELTA CALCULATION (Auto-Restores Open Index + No Steppers)
+# =====================================================================
 elif active_tab == "Delta Calculation":
     nse_keys = list(NSE_INDICES.keys())
-    pref_sym = st.session_state.get("nse_last_sym") if st.session_state.get("nse_last_sym") in nse_keys else "NIFTY"
+    open_df_check, _ = collect_nse_open_positions()
+    if not open_df_check.empty:
+        pref_sym = str(open_df_check.iloc[0]["Symbol"])
+        pref_exp = str(open_df_check.iloc[0]["Expiry"])
+    else:
+        pref_sym = st.session_state.get("nse_last_sym") if st.session_state.get("nse_last_sym") in nse_keys else "NIFTY"
+        pref_exp = st.session_state.get("nse_last_exp") or ""
+
     if "nse_delta_sym" not in st.session_state:
         st.session_state["nse_delta_sym"] = pref_sym
 
@@ -598,8 +1119,11 @@ elif active_tab == "Delta Calculation":
             delta_sym = st.selectbox("Symbol", nse_keys, key="nse_delta_sym")
         chain_init = fetch_nse_chain(delta_sym, "AUTO")
         exp_opts = chain_init["expiries"] if (chain_init.get("ok") and chain_init.get("expiries")) else ["01-Dec-2026"]
+        exp_key = f"nse_delta_exp_{delta_sym}"
+        if exp_key not in st.session_state and pref_sym == delta_sym and pref_exp in exp_opts:
+            st.session_state[exp_key] = pref_exp
         with d2:
-            delta_exp = st.selectbox("Expiry", exp_opts, index=0, key=f"nse_delta_exp_{delta_sym}")
+            delta_exp = st.selectbox("Expiry", exp_opts, key=exp_key)
         with d3:
             lot_sz = st.number_input("Lot Size", min_value=1, value=NSE_INDICES[delta_sym]["lot"], step=1, key=f"nse_lot_{delta_sym}")
 
@@ -631,13 +1155,15 @@ elif active_tab == "Delta Calculation":
         reset_ladder = st.button("🔄 Reset Around ATM", width="stretch")
 
     if state_key not in st.session_state or reset_ladder:
-        _, atm_b, lmap = get_nse_ltp_map([])
+        _, atm_b, _ = get_nse_ltp_map([])
         strikes = [atm_b + i * step_val for i in range(-strike_cnt, strike_cnt + 1)]
         _, _, lmap = get_nse_ltp_map(strikes)
-        init_df = pd.DataFrame([
-            {"CE Qty": 0, "CE Entry": 0.0, "CE LTP": lmap.get(s, (0.0, 0.0))[0], "STRIKE": s, "PE LTP": lmap.get(s, (0.0, 0.0))[1], "PE Entry": 0.0, "PE Qty": 0}
-            for s in strikes
-        ])
+        init_df = pd.DataFrame(
+            [
+                {"CE Qty": 0, "CE Entry": 0.0, "CE LTP": lmap.get(s, (0.0, 0.0))[0], "STRIKE": s, "PE LTP": lmap.get(s, (0.0, 0.0))[1], "PE Entry": 0.0, "PE Qty": 0}
+                for s in strikes
+            ]
+        )
         st.session_state[state_key] = init_df
         queue_widget_sync(state_key, init_df)
         st.session_state["nse_skip_reconcile"] = True
@@ -749,37 +1275,25 @@ elif active_tab == "Delta Calculation":
 
     render_nse_delta_ladder()
 
+# =====================================================================
+# TAB 4: ORDERBOOK (Open Positions on Top + Live & Booked MTM)
+# =====================================================================
 else:
     ob_df = pd.DataFrame(st.session_state["nse_orderbook"])
-    open_rows = []
-    open_mtm_sum = 0.0
-    for k, val in st.session_state.items():
-        if k.startswith("nse_delta_df_") and isinstance(val, pd.DataFrame):
-            parts = k.replace("nse_delta_df_", "", 1).split("_", 1)
-            sym, exp = parts[0], (parts[1] if len(parts) > 1 else "")
-            lot_s = int(st.session_state.get(f"nse_lot_{sym}", NSE_INDICES.get(sym, {}).get("lot", 65)))
-            for _, r in val.iterrows():
-                s_i = int(round(float(r["STRIKE"])))
-                for ot, qc, ec, lc in (("CE", "CE Qty", "CE Entry", "CE LTP"), ("PE", "PE Qty", "PE Entry", "PE LTP")):
-                    nq = int(r.get(qc) or 0)
-                    if nq != 0:
-                        ae, ll = float(r.get(ec) or 0.0), float(r.get(lc) or 0.0)
-                        mtm = round((ll - ae) * nq * lot_s, 2)
-                        open_mtm_sum += mtm
-                        open_rows.append({"Symbol": sym, "Expiry": exp, "Strike": s_i, "Type": ot, "Side": "BUY" if nq > 0 else "SELL", "Net Lots": nq, "Avg Entry": ae, "Live LTP": ll, "Open MTM (₹)": mtm})
-
+    open_df, open_mtm_sum = collect_nse_open_positions()
     realized_sum = float(pd.to_numeric(ob_df["Realized P&L"], errors="coerce").fillna(0.0).sum()) if not ob_df.empty else 0.0
     net_mtm = round(open_mtm_sum + realized_sum, 2)
     cap = float(st.session_state["nse_capital"])
+
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("NET EQUITY", f"₹{cap + net_mtm:,.2f}")
     m2.metric("OPEN MTM P&L", f"₹{open_mtm_sum:+,.2f}")
     m3.metric("REALIZED P&L", f"₹{realized_sum:+,.2f}")
     m4.metric("NET MTM P&L", f"₹{net_mtm:+,.2f}")
 
-    st.markdown(f"#### 🟢 Open NSE Positions ({len(open_rows)})")
-    if open_rows:
-        st.dataframe(pd.DataFrame(open_rows), width="stretch", hide_index=True)
+    st.markdown(f"#### 🟢 Open NSE Positions ({len(open_df)})")
+    if not open_df.empty:
+        st.dataframe(open_df.drop(columns=["state_key"]), width="stretch", hide_index=True)
     else:
         st.info("No open NSE positions.")
 
