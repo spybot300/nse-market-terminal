@@ -61,7 +61,7 @@ st.markdown(
         color: #E2E8F0;
     }
     .block-container {
-        padding-top: 1.1rem !important;
+        padding-top: 2.5rem !important;
         padding-bottom: 1rem !important;
         padding-left: 1.5rem !important;
         padding-right: 1.5rem !important;
@@ -70,7 +70,7 @@ st.markdown(
 
     /* Top Header Brand Title */
     .brand-title {
-        font-size: 3.5rem;
+        font-size: 1.1rem;
         font-weight: 800;
         letter-spacing: 0.6px;
         color: #F8FAFC;
