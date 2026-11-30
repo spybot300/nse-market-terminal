@@ -44,7 +44,7 @@ def check_password():
 if not check_password():
     st.stop()
 
-# --- Custom Top-Bar & Dark Navy/Gold Terminal CSS (Hides Left Sidebar Completely) ---
+# --- Precision-Aligned Top-Bar & Equal-Height Card CSS ---
 st.markdown(
     """
     <style>
@@ -68,70 +68,130 @@ st.markdown(
         max-width: 100% !important;
     }
 
+    /* Vertically center every column inside horizontal blocks */
+    div[data-testid="stHorizontalBlock"] {
+        align-items: center !important;
+    }
+
     /* Top Header Brand Title */
     .brand-title {
-        font-size: 1.1rem;
+        font-size: 1.08rem;
         font-weight: 800;
         letter-spacing: 0.6px;
         color: #F8FAFC;
-        padding-top: 6px;
+        height: 40px;
+        display: flex;
+        align-items: center;
         white-space: nowrap;
     }
 
-    /* Flat Top Navigation Tabs (Active = Gold Bottom Border, Inactive = Clean Text) */
-    div.top-nav-active button {
-        background: transparent !important;
-        border: none !important;
-        border-bottom: 3px solid #F59E0B !important;
-        border-radius: 0px !important;
-        color: #F59E0B !important;
-        font-weight: 700 !important;
-        font-size: 0.95rem !important;
-        padding: 6px 4px !important;
-        box-shadow: none !important;
-    }
-    div.top-nav-inactive button {
+    /* Flat Borderless Top Navigation Tabs via key-targeted selectors */
+    div[class*="st-key-top_tab_"] button {
         background: transparent !important;
         border: none !important;
         border-bottom: 3px solid transparent !important;
         border-radius: 0px !important;
         color: #94A3B8 !important;
-        font-weight: 500 !important;
+        font-weight: 600 !important;
         font-size: 0.95rem !important;
-        padding: 6px 4px !important;
+        height: 40px !important;
+        min-height: 40px !important;
+        padding: 0 6px !important;
         box-shadow: none !important;
+        transition: color 0.15s ease, border-color 0.15s ease;
     }
-    div.top-nav-inactive button:hover {
+    div[class*="st-key-top_tab_"] button:hover {
         color: #F8FAFC !important;
-        border-bottom: 3px solid #334155 !important;
+        border-bottom: 3px solid #475569 !important;
+        background: transparent !important;
     }
 
-    /* Status pill & divider */
+    /* Active Tab Gold Underline (matched dynamically via marker class) */
+    .active-tab-marker + div button,
+    div[data-testid="stVerticalBlock"]:has(.active-tab-marker) button {
+        color: #F59E0B !important;
+        border-bottom: 3px solid #F59E0B !important;
+        font-weight: 700 !important;
+    }
+
+    /* Uniform 40px height for right-side header buttons & popovers */
+    div[class*="st-key-hdr_"] button,
+    div[data-testid="stPopover"] > button {
+        height: 40px !important;
+        min-height: 40px !important;
+        border-radius: 8px !important;
+        background-color: #162238 !important;
+        border: 1px solid #2D4263 !important;
+        color: #E2E8F0 !important;
+        font-size: 0.85rem !important;
+        font-weight: 600 !important;
+    }
+
+    /* Uniform 40px status pill matching button/select heights */
     .status-pill {
         background-color: #162238;
         border: 1px solid #2D4263;
-        border-radius: 6px;
-        padding: 6px 12px;
-        font-size: 0.82rem;
+        border-radius: 8px;
+        height: 40px;
+        padding: 0 12px;
+        font-size: 0.84rem;
         color: #CBD5E1;
-        text-align: center;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
         white-space: nowrap;
     }
-    .nav-divider {
-        border-bottom: 1px solid #1E293B;
-        margin-top: 2px;
-        margin-bottom: 10px;
+
+    /* Micro-label above non-selectbox controls so every control aligns on the exact same baseline */
+    .ctrl-micro-label {
+        font-size: 0.82rem;
+        font-weight: 500;
+        color: #94A3B8;
+        margin-bottom: 4px;
+        line-height: 1.2;
+    }
+    .toggle-box {
+        background-color: #162238;
+        border: 1px solid #2D4263;
+        border-radius: 8px;
+        height: 40px;
+        padding: 0 12px;
+        display: flex;
+        align-items: center;
     }
 
-    /* Metric Cards */
+    .nav-divider {
+        border-bottom: 1px solid #1E293B;
+        margin-top: 8px;
+        margin-bottom: 12px;
+    }
+
+    /* Equal-Height Metric Cards (104px fixed height across all 6 cards) */
     div[data-testid="stMetric"] {
         background-color: #152036;
         border: 1px solid #263859;
         border-radius: 8px;
-        padding: 10px 14px;
+        padding: 12px 16px;
+        height: 104px !important;
+        min-height: 104px !important;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
     }
-    div[data-testid="stMetricLabel"] { color: #94A3B8 !important; font-size: 0.78rem !important; }
-    div[data-testid="stMetricValue"] { color: #F8FAFC !important; font-size: 1.3rem !important; }
+    div[data-testid="stMetricLabel"] {
+        color: #94A3B8 !important;
+        font-size: 0.78rem !important;
+        margin-bottom: 2px !important;
+    }
+    div[data-testid="stMetricValue"] {
+        color: #F8FAFC !important;
+        font-size: 1.32rem !important;
+        line-height: 1.2 !important;
+    }
+    div[data-testid="stMetricDelta"] {
+        margin-top: 2px !important;
+    }
 
     /* Excel Delta Summary Boxes */
     .ce-total-box {
@@ -233,7 +293,6 @@ DELTA_INSTRUMENTS = {
     "NATURALGAS": {"source": "MCX", "sym": "NATURALGAS", "root": "NATURALGAS", "step": 5, "lot": 1250, "tv_ref": "MCX:NATURALGAS1!", "tv_opt": "MCX:NATURALGASZ2026", "exp_map": {"MCX:NATURALGASZ2026": "MCX:NATURALGASZ2026"}},
 }
 
-# --- Auto-Discover Active MCX Option Contract Prefixes from TradingView Search ---
 @st.cache_data(ttl=1800)
 def discover_tv_mcx_prefixes(root_symbol: str, approx_price: float = 0.0):
     prefixes = {}
@@ -505,9 +564,9 @@ if "tv_session_val" not in st.session_state:
 tv_store = get_tv_store(st.session_state["tv_session_val"])
 
 # =====================================================================
-# TOP NAVIGATION HEADER BAR (Zero Sidebar — Click-to-Open Tabs)
+# ROW 1: UNIFORM TOP NAVIGATION BAR (All Items 40px High, Baseline-Aligned)
 # =====================================================================
-nav_cols = st.columns([1.4, 0.9, 0.9, 1.05, 1.25, 1.6, 1.0, 0.95])
+nav_cols = st.columns([1.45, 0.85, 0.85, 1.05, 1.25, 0.4, 1.65, 0.95, 0.95], vertical_alignment="center")
 
 with nav_cols[0]:
     st.markdown('<div class="brand-title">📈 MARKET TERMINAL</div>', unsafe_allow_html=True)
@@ -516,21 +575,20 @@ TABS = ["NSE Live", "MCX Live", "MCX Watchlist", "Delta Calculation"]
 for idx, tab_name in enumerate(TABS):
     with nav_cols[idx + 1]:
         is_active = st.session_state["active_tab"] == tab_name
-        wrapper_cls = "top-nav-active" if is_active else "top-nav-inactive"
-        st.markdown(f'<div class="{wrapper_cls}">', unsafe_allow_html=True)
+        if is_active:
+            st.markdown('<div class="active-tab-marker"></div>', unsafe_allow_html=True)
         if st.button(tab_name, key=f"top_tab_{tab_name}", width="stretch"):
             st.session_state["active_tab"] = tab_name
             st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
 
-with nav_cols[5]:
+with nav_cols[6]:
     dot = "🟢" if tv_store["connected"] else "🟡"
     st.markdown(
         f'<div class="status-pill">{dot} TV Session: <b>{tv_store["auth_status"]}</b></div>',
         unsafe_allow_html=True,
     )
 
-with nav_cols[6]:
+with nav_cols[7]:
     with st.popover("🔑 Session", width="stretch"):
         new_tv_id = st.text_input(
             "TradingView sessionid cookie",
@@ -543,38 +601,42 @@ with nav_cols[6]:
             st.cache_resource.clear()
             st.rerun()
 
-with nav_cols[7]:
-    if st.button("🔄 REFRESH", width="stretch"):
+with nav_cols[8]:
+    if st.button("🔄 REFRESH", key="hdr_refresh", width="stretch"):
         st.cache_data.clear()
         st.rerun()
 
 st.markdown('<div class="nav-divider"></div>', unsafe_allow_html=True)
 
 # =====================================================================
-# SLIM HORIZONTAL CONTROL STRIP (Strikes, Auto-Refresh, Interval)
+# ROW 2: UNIFORM HORIZONTAL CONTROL STRIP (All Widgets 40px High)
 # =====================================================================
 active_tab = st.session_state["active_tab"]
 
-ctrl1, ctrl2, ctrl3, ctrl4, ctrl5 = st.columns([1.2, 1.0, 1.0, 1.1, 2.7])
+ctrl1, ctrl2, ctrl3, ctrl4, ctrl5 = st.columns([1.05, 1.05, 0.95, 1.15, 2.8], vertical_alignment="bottom")
+
 with ctrl1:
     strike_cnt = st.selectbox("Strikes Around ATM (±)", [3, 5, 7, 10, 12], index=1)
+
 with ctrl2:
-    st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+    st.markdown('<div class="ctrl-micro-label">Stream Mode</div>', unsafe_allow_html=True)
     auto_stream = st.toggle("Auto-Refresh", value=True)
+
 with ctrl3:
     default_idx = 2 if active_tab == "NSE Live" else 0
     refresh_sec = st.selectbox("Interval (sec)", [1, 2, 5, 10, 15], index=default_idx)
+
 with ctrl4:
-    st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+    st.markdown('<div class="ctrl-micro-label">Feed Status</div>', unsafe_allow_html=True)
     state_badge = "🟢 Live Stream" if auto_stream else "⏸️ Paused"
-    st.markdown(f'<div class="status-pill">Status: {state_badge}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="status-pill">{state_badge}</div>', unsafe_allow_html=True)
 
 # =====================================================================
-# VIEW 1: NSE LIVE (Full-Width Option Chain + Gold ATM Row)
+# VIEW 1: NSE LIVE (Full-Width Option Chain + Equal-Height Metric Cards)
 # =====================================================================
 if active_tab == "NSE Live":
     with ctrl5:
-        s_col1, s_col2 = st.columns([1, 1])
+        s_col1, s_col2 = st.columns([1, 1], vertical_alignment="bottom")
         with s_col1:
             nse_sym = st.selectbox("Symbol", list(NSE_INDICES.keys()), index=0)
         init_data = fetch_nse_api_chain(nse_sym, "AUTO")
@@ -711,7 +773,7 @@ if active_tab == "NSE Live":
 # =====================================================================
 elif active_tab == "MCX Live":
     with ctrl5:
-        m_col1, m_col2, m_col3 = st.columns([1.1, 1.3, 0.7])
+        m_col1, m_col2, m_col3 = st.columns([1.1, 1.3, 0.7], vertical_alignment="bottom")
         with m_col1:
             mcx_name = st.selectbox("MCX Commodity", list(MCX_COMMODITIES.keys()), index=0)
         cfg = MCX_COMMODITIES[mcx_name]
@@ -813,7 +875,7 @@ elif active_tab == "MCX Live":
 # =====================================================================
 elif active_tab == "MCX Watchlist":
     with ctrl5:
-        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        st.markdown('<div class="ctrl-micro-label">Active Feed</div>', unsafe_allow_html=True)
         st.markdown('<div class="status-pill">📊 Live MCX Futures Overview (GOLD, GOLDM, SILVER, SILVERM, CRUDEOIL, NATURALGAS)</div>', unsafe_allow_html=True)
 
     @st.fragment(run_every=refresh_sec if auto_stream else None)
@@ -874,7 +936,7 @@ elif active_tab == "MCX Watchlist":
 # =====================================================================
 else:
     with ctrl5:
-        d_col1, d_col2, d_col3 = st.columns([1.0, 1.3, 0.7])
+        d_col1, d_col2, d_col3 = st.columns([1.0, 1.3, 0.7], vertical_alignment="bottom")
         with d_col1:
             delta_sym = st.selectbox("Symbol", list(DELTA_INSTRUMENTS.keys()), index=0, key="delta_sym_dd")
         inst_cfg = DELTA_INSTRUMENTS[delta_sym]
