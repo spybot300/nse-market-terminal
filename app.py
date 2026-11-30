@@ -55,14 +55,14 @@ st.markdown(
         display: none !important;
     }
 
-    /* Main dark background & compact top padding */
+    /* Main dark background & compact padding (extra bottom/right clearance for Cloud badge) */
     .stApp {
         background-color: #0E1726;
         color: #E2E8F0;
     }
     .block-container {
         padding-top: 2.5rem !important;
-        padding-bottom: 1rem !important;
+        padding-bottom: 3.2rem !important;
         padding-left: 1.5rem !important;
         padding-right: 1.5rem !important;
         max-width: 100% !important;
@@ -946,7 +946,7 @@ elif active_tab == "MCX Watchlist":
     render_mcx_watchlist()
 
 # =====================================================================
-# VIEW 4: DELTA CALCULATION (Combined CE|STRIKE|PE + Live MTM + Presets)
+# VIEW 4: DELTA CALCULATION (Active Positions Only in Output + Presets)
 # =====================================================================
 else:
     with ctrl5:
@@ -1073,7 +1073,6 @@ else:
         if preset_full_key in st.session_state["delta_presets"]:
             saved_obj = st.session_state["delta_presets"][preset_full_key]
             restored_df = saved_obj["df"].copy()
-            # Refresh live LTP immediately upon loading preset without overwriting saved Entry/Qty
             ltp_map = fetch_combined_ltp_map(restored_df["STRIKE"].tolist())
             for idx, r in restored_df.iterrows():
                 s_val = r["STRIKE"]
@@ -1155,20 +1154,20 @@ else:
 
         # Calculate Formulas & Live MTM P&L from Entry Price
         calc_df = edited_df.copy()
-        ce_qty = calc_df["CE Qty"].fillna(0)
-        pe_qty = calc_df["PE Qty"].fillna(0)
+        calc_df["CE Qty"] = calc_df["CE Qty"].fillna(0).astype(int)
+        calc_df["PE Qty"] = calc_df["PE Qty"].fillna(0).astype(int)
         ce_ltp = calc_df["CE LTP"].fillna(0.0)
         pe_ltp = calc_df["PE LTP"].fillna(0.0)
         ce_ent = calc_df["CE Entry"].fillna(0.0)
         pe_ent = calc_df["PE Entry"].fillna(0.0)
 
-        # Formula uses |Qty| so both +Qty (BUY) and -Qty (SELL) calculate positive notional weight for CE/PE totals
-        calc_df["CE Formula"] = ce_ltp * ce_qty.abs() * float(lot_size)
-        calc_df["PE Formula"] = pe_ltp * pe_qty.abs() * float(lot_size)
+        calc_df["CE Formula"] = ce_ltp * calc_df["CE Qty"].abs() * float(lot_size)
+        calc_df["PE Formula"] = pe_ltp * calc_df["PE Qty"].abs() * float(lot_size)
+        calc_df["CE MTM"] = (ce_ltp - ce_ent) * calc_df["CE Qty"] * float(lot_size)
+        calc_df["PE MTM"] = (pe_ltp - pe_ent) * calc_df["PE Qty"] * float(lot_size)
 
-        # Live MTM P&L = (LTP - Entry Price) * Signed Qty * Lot Size
-        calc_df["CE MTM"] = (ce_ltp - ce_ent) * ce_qty * float(lot_size)
-        calc_df["PE MTM"] = (pe_ltp - pe_ent) * pe_qty * float(lot_size)
+        # Filter bottom table to ONLY created positions (non-zero CE Qty or PE Qty)
+        active_pos_df = calc_df[(calc_df["CE Qty"] != 0) | (calc_df["PE Qty"] != 0)].copy()
 
         display_cols = [
             "CE MTM", "CE Formula", "CE Qty", "CE Entry", "CE LTP",
@@ -1176,49 +1175,54 @@ else:
             "PE LTP", "PE Entry", "PE Qty", "PE Formula", "PE MTM",
         ]
 
-        def style_combined_out(row):
-            styles = [""] * len(row)
-            is_atm = (live_atm > 0) and (int(round(float(row["STRIKE"]))) == live_atm)
-            if is_atm:
-                styles = ["background-color: #423618; color: #FDE68A; font-weight: bold"] * len(row)
-            else:
-                styles[5] = "background-color: #1B2A4A; font-weight: bold; color: #38BDF8"
+        st.markdown(f"#### 📌 Active Created Positions ({len(active_pos_df)})")
 
-            # Color CE MTM (idx 0) and PE MTM (idx 10) green/red based on profit/loss
-            for idx in (0, 10):
-                val = row.iloc[idx]
-                if isinstance(val, (int, float)):
-                    if val > 0:
-                        styles[idx] += "; color: #4ADE80; font-weight: 700"
-                    elif val < 0:
-                        styles[idx] += "; color: #F87171; font-weight: 700"
-            return styles
+        if active_pos_df.empty:
+            st.info("No active positions created yet. Enter a non-zero **CE Qty** or **PE Qty** in the editor above to display your created positions here.")
+        else:
+            def style_combined_out(row):
+                styles = [""] * len(row)
+                is_atm = (live_atm > 0) and (int(round(float(row["STRIKE"]))) == live_atm)
+                if is_atm:
+                    styles = ["background-color: #423618; color: #FDE68A; font-weight: bold"] * len(row)
+                else:
+                    styles[5] = "background-color: #1B2A4A; font-weight: bold; color: #38BDF8"
 
-        st.dataframe(
-            calc_df[display_cols].style.apply(style_combined_out, axis=1).format({
-                "CE MTM": "₹{:+,.2f}",
-                "CE Formula": "{:,.2f}",
-                "CE Qty": "{:+,d}",
-                "CE Entry": "{:,.2f}",
-                "CE LTP": "{:,.2f}",
-                "STRIKE": "{:,.0f}",
-                "PE LTP": "{:,.2f}",
-                "PE Entry": "{:,.2f}",
-                "PE Qty": "{:+,d}",
-                "PE Formula": "{:,.2f}",
-                "PE MTM": "₹{:+,.2f}",
-            }, na_rep="-"),
-            width="stretch",
-            hide_index=True,
-            height=330,
-        )
+                for idx in (0, 10):
+                    val = row.iloc[idx]
+                    if isinstance(val, (int, float)):
+                        if val > 0:
+                            styles[idx] += "; color: #4ADE80; font-weight: 700"
+                        elif val < 0:
+                            styles[idx] += "; color: #F87171; font-weight: 700"
+                return styles
+
+            dynamic_height = min(380, max(110, (len(active_pos_df) + 1) * 38))
+            st.dataframe(
+                active_pos_df[display_cols].style.apply(style_combined_out, axis=1).format({
+                    "CE MTM": "₹{:+,.2f}",
+                    "CE Formula": "{:,.2f}",
+                    "CE Qty": "{:+,d}",
+                    "CE Entry": "{:,.2f}",
+                    "CE LTP": "{:,.2f}",
+                    "STRIKE": "{:,.0f}",
+                    "PE LTP": "{:,.2f}",
+                    "PE Entry": "{:,.2f}",
+                    "PE Qty": "{:+,d}",
+                    "PE Formula": "{:,.2f}",
+                    "PE MTM": "₹{:+,.2f}",
+                }, na_rep="-"),
+                width="stretch",
+                hide_index=True,
+                height=dynamic_height,
+            )
 
         # --- Compact Small Summary Boxes (CE Total, PE Total, Net Diff, DELTA %, Live MTM P&L) ---
-        ce_sum = float(calc_df["CE Formula"].sum())
-        pe_sum = float(calc_df["PE Formula"].sum())
+        ce_sum = float(active_pos_df["CE Formula"].sum())
+        pe_sum = float(active_pos_df["PE Formula"].sum())
         net_diff = ce_sum - pe_sum
         delta_pct = ((ce_sum - pe_sum) / ce_sum * 100.0) if ce_sum != 0 else 0.0
-        tot_mtm = float(calc_df["CE MTM"].sum() + calc_df["PE MTM"].sum())
+        tot_mtm = float(active_pos_df["CE MTM"].sum() + active_pos_df["PE MTM"].sum())
         mtm_cls = "mtm-pos-box" if tot_mtm >= 0 else "mtm-neg-box"
 
         st.markdown("<div style='height: 6px;'></div>", unsafe_allow_html=True)
